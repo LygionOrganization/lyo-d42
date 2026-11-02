@@ -1,6 +1,5 @@
 #include "LyoD42.h"
 #include "BusGuard.h"
-#include <Preferences.h>
 #include <WiFi.h>
 
 LyoD42 chassis;
@@ -18,17 +17,6 @@ bool LyoD42::good(int result) { return result>0 && driver_.getLastError()==0; }
 void LyoD42::begin() {
   ledcAttach(21,20000,10); ledcWrite(21,0);
   driver_.pSerial=&Serial1; driver_.IOTimeOut=15;
-  // Read current settings first; fall back only for upgrades from the old product name.
-  Preferences p;
-  if(p.begin("lyo-d42",true) || p.begin("lylumo",true)) {
-    double m=p.getDouble("max_speed_v2",lyo_d42::maxSpeed),d=p.getDouble("min_duty_v2",0.40);
-    if(std::isfinite(m)&&m>=0.01&&m<=lyo_d42::maxSpeed) maxSpeed_=m;
-    if(std::isfinite(d)&&d>=0.01&&d<=1) minDuty_=d;
-    int id=p.getUChar("can_id",1); if(id>=1&&id<=127) canId_=id;
-    int t=p.getUShort("timeout_v2",3000); if(t>=100&&t<=60000) timeout_=t;
-    int c=p.getUShort("current",200); if(c>=1&&c<=1000) current_=c;
-    p.end();
-  }
   {
     BusGuard bus;
     ready_=prepareMotors();
@@ -214,6 +202,10 @@ bool LyoD42::nextSegment() {
   return true;
 }
 void LyoD42::tick() {
+  { std::lock_guard<std::mutex> lightLock(mutex_);
+    bool pulse=int32_t(noticeUntil_.load()-millis())>0;
+    ledcWrite(21,lyo_d42::lightDuty(pulse?(light_>0.5?0.0:1.0):light_,minDuty_));
+  }
   // Acquire the physical bus before state, consistently with handle().
   BusGuard bus; std::lock_guard<std::mutex> lock(mutex_);
   const uint32_t now=millis();
@@ -255,15 +247,6 @@ bool LyoD42::startMotion(uint32_t received) {
 
   enabled_=true;state_="idle";return true;
 }
-bool LyoD42::save() {
-  Preferences p; if(!p.begin("lyo-d42",false)) return false;
-  bool ok=p.putDouble("max_speed_v2",maxSpeed_)==sizeof(double);
-  ok=(p.putDouble("min_duty_v2",minDuty_)==sizeof(double))&&ok;
-  ok=(p.putUChar("can_id",canId_)==1)&&ok;
-  ok=(p.putUShort("timeout_v2",timeout_)==2)&&ok;
-  ok=(p.putUShort("current",current_)==2)&&ok;p.end();return ok;
-}
-
 bool LyoD42::idleDisplaySnapshot(float& batteryVoltage) {
   std::unique_lock<std::mutex> lock(mutex_,std::try_to_lock);
   if(!lock.owns_lock() || enabled_ || debug_ || releasePending_ || urgentStop_.load()) return false;
@@ -316,12 +299,17 @@ bool LyoD42::handle(const JsonDocument& in,JsonDocument& out,uint32_t received) 
        (!in["timeout_ms"].isNull()&&!integer(in,"timeout_ms",100,60000)) ||
        (!in["current"].isNull()&&!integer(in,"current",1,1000)))
       return fail("can_id 1..127, max_speed .01.. 0.32, min_duty .01..1, timeout_ms 100..60000, current 1..1000");
-    if(!in["can_id"].isNull()) canId_=in["can_id"].as<int>();
-    if(!in["max_speed"].isNull()) maxSpeed_=in["max_speed"];
-    if(!in["min_duty"].isNull()) minDuty_=in["min_duty"];
-    if(!in["timeout_ms"].isNull()) timeout_=in["timeout_ms"];
-    if(!in["current"].isNull()) current_=in["current"];
-    if(!save()) return fail("RAM settings applied, but NVS save failed; read settings before retrying");
+    JsonDocument candidate;candidate["T"]=809;
+    candidate["can_id"]=in["can_id"]|int(canId_.load());
+    candidate["max_speed"]=in["max_speed"]|maxSpeed_;
+    candidate["min_duty"]=in["min_duty"]|minDuty_;
+    candidate["timeout_ms"]=in["timeout_ms"]|int(timeout_);
+    candidate["current"]=in["current"]|int(current_);
+    if(!persistSettings_)return fail("settings_storage_unavailable");
+    if(!persistSettings_(candidate))return fail("boot_save_failed_settings_unchanged");
+    canId_=candidate["can_id"].as<int>();maxSpeed_=candidate["max_speed"];minDuty_=candidate["min_duty"];
+    timeout_=candidate["timeout_ms"];current_=candidate["current"];
+    out["saved"]=true;
     ledcWrite(21,lyo_d42::lightDuty(light_,minDuty_));
   } else {
     if(uint32_t(millis()-received)>=timeout_) return fail("expired command");

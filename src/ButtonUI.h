@@ -18,7 +18,6 @@ ButtonCallbackMenu menu;
 bool settingLeader = false;
 
 void menuTorqueOff() {
-    espnowMode = 0;
     wireless.setEspNowMode(0);
     addJsonCmd2Queue("{\"T\":201,\"id\":40,\"set\":[255,32,0]}");
     // jointsCtrl.allLedCtrl(40, 255, 32, 0);
@@ -45,18 +44,18 @@ void menuDefault() {
     String line_1 = "STA:" + wireless.getSTAIP();
     String line_2 = "MAC:" + wireless.getMac();
     String line_3;
-    if (espnowMode == 0) {
+    if (wireless.getEspNowMode() == 0) {
         addJsonCmd2Queue("{\"T\":201,\"id\":40,\"set\":[0,0,0]}");
         // jointsCtrl.allLedCtrl(40, 0, 0, 0);
         line_3 = "ESP-NOW <OFF>";
-    } else if (espnowMode == 1) {
+    } else if (wireless.getEspNowMode() == 1) {
         addJsonCmd2Queue("{\"T\":201,\"id\":40,\"set\":[64,0,255]}");
         // jointsCtrl.allLedCtrl(40, 64, 0, 255);
-        line_3 = "ESP-NOW <ON> KnownMAC";
-    } else if (espnowMode == 2) {
+        line_3 = "ESP-NOW <ON>";
+    } else if (wireless.getEspNowMode() == 2) {
         addJsonCmd2Queue("{\"T\":201,\"id\":40,\"set\":[64,0,255]}");
         // jointsCtrl.allLedCtrl(40, 64, 0, 255);
-        line_3 = "ESP-NOW <ON> BRD MAC";
+        line_3 = "ESP-NOW <ON>";
     }
     String line_4;
     if (jointsCtrl.espnowLeader) {
@@ -101,7 +100,7 @@ void buttonEventHandler(event_t e, const EventMsg* m){
                     jsonFeedback["pos"][2] = jointsCtrl.jointsZeroPos[2];
                     jsonFeedback["pos"][3] = jointsCtrl.jointsZeroPos[3];
                     serializeJson(jsonFeedback, outputString);
-                    filesCtrl.appendStep("boot", outputString);
+                    saveBootSetting(outputString);
                     msg(outputString);
                     jointsCtrl.fineTuningMode = false;
                 } 
@@ -129,13 +128,7 @@ void buttonEventHandler(event_t e, const EventMsg* m){
                     screenCtrl.changeSingleLine(3, "longPress-L: ON", 0);
                     screenCtrl.changeSingleLine(4, "longPress-R: OFF", 1);
                 } else {
-                    if (espnowMode >= 2) {
-                        espnowMode = 1;
-                        wireless.setEspNowMode(espnowMode);
-                    } else {
-                        espnowMode++;
-                        wireless.setEspNowMode(espnowMode);
-                    }
+                    wireless.setEspNowMode(1);
                     menuDefault();
                 }
             } else if (m->gpio == BUTTON_RIGHT) {
@@ -155,8 +148,7 @@ void buttonEventHandler(event_t e, const EventMsg* m){
                     screenCtrl.changeSingleLine(3, "longPress-L: ON", 0);
                     screenCtrl.changeSingleLine(4, "longPress-R: OFF", 1);
                 } else {
-                    espnowMode = 0;
-                    wireless.setEspNowMode(espnowMode);
+                    wireless.setEspNowMode(0);
                     addJsonCmd2Queue("{\"T\":201,\"id\":40,\"set\":[0,0,0]}");
                     // jointsCtrl.allLedCtrl(40, 0, 0, 0);
                     menuDefault();

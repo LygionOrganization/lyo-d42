@@ -1,5 +1,6 @@
 #include "BusDevices.h"
 #include "I2cGuard.h"
+#include "ImuTilt.h"
 #include <cstring>
 #include <cmath>
 
@@ -233,17 +234,14 @@ bool BusDevices::handle(const JsonDocument& in, JsonDocument& out) {
   status(stepper_,out); return true;
 }
 
-// Gravity tilt only; no heading integration. Debug T740 retains all raw axes.
+// The Web model and telemetry share the intrinsic Z +90 / rotated-X +180 basis.
 void BusDevices::chassisTilt(JsonDocument& out) {
   const auto value=snapshot();
   auto tilt=out["tilt"].to<JsonObject>();
   const auto& s=value.sample;
-  const double norm=std::sqrt(s.ax*s.ax+s.ay*s.ay+s.az*s.az);
-  tilt["valid"]=value.valid && uint32_t(millis()-value.updated)<=100 && norm>0.05;
+  const auto angles=imu_tilt::fromAcceleration(s.ax,s.ay,s.az);
+  tilt["valid"]=value.valid && uint32_t(millis()-value.updated)<=100 && angles.valid;
   if(!tilt["valid"].as<bool>()) return;
-  constexpr double degrees=57.29577951308232;
-  tilt["roll"]=std::atan2(s.ax,std::hypot(s.ay,s.az))*degrees;
-  double pitch=std::atan2(-s.ay,-s.az)*degrees-90;
-  if(pitch < -180) pitch+=360;
-  tilt["pitch"]=pitch;
+  tilt["roll"]=angles.roll;
+  tilt["pitch"]=angles.pitch;
 }

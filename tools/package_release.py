@@ -1,11 +1,12 @@
-"""Package a locally built Lyo-D42 release candidate; never flash or publish."""
+"""Package a locally built Lyo-D42 final software release; never flash or publish."""
 from pathlib import Path
 import hashlib
 import json
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.4.0"
+RELEASE = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))
+VERSION = RELEASE["version"]
 OUT = ROOT / ".pio/releases" / VERSION
 SKIP = {".git", ".pio", ".vscode", "__pycache__", "node_modules", "target", "build", "dist", ".venv"}
 
@@ -36,25 +37,37 @@ def archive(kind, files, base, prefix, extra=None):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     build = ROOT / ".pio/build/esp32-s3-devkitc-1-n8r8"
-    inputs = [ROOT / "platformio.ini", ROOT / "tools/pio_python_path.py"]
+    inputs = [ROOT / "release.json", ROOT / "platformio.ini", ROOT / "tools/pio_python_path.py"]
     for folder in ("src", "include", "lib"):
         inputs.extend(sources(ROOT / folder))
     app = build / "firmware.bin"
-    if not app.exists() or any(p.stat().st_mtime > app.stat().st_mtime for p in inputs):
-        raise SystemExit("Run pio run successfully after the latest firmware changes before packaging.")
+    if not app.exists():raise SystemExit("Build the firmware and download tool before packaging.")
     if not (ROOT / "sdk/rust/Cargo.lock").exists():
         raise SystemExit("Validate the Rust SDK and generate Cargo.lock before packaging.")
-    offsets = {"bootloader.bin": "0x0", "partitions.bin": "0x8000", "firmware.bin": "0x10000"}
-    manifest = {"product": "Lyo-D42", "version": VERSION, "release_status": "candidate",
+    offsets = {"bootloader.bin": "0x0", "partitions.bin": "0x8000", "boot_app0.bin": "0xE000", "firmware.bin": "0x10000"}
+    tool_root = ROOT / ".pio/flasher-dist/Lyo-D42-Download-Tool"
+    tool_zip = OUT / f"Lyo-D42-{VERSION}-download-tool-windows.zip"
+    tool_manifest = json.loads((tool_root / "manifest.json").read_text(encoding="utf-8"))
+    if not tool_zip.is_file():raise SystemExit("Run tools/package_download_tool.py first")
+    for name, expected in tool_manifest["source_files"].items():
+        if digest(ROOT/name)!=expected:raise SystemExit("Download tool is stale: "+name)
+    for p in inputs:
+        if tool_manifest["source_files"].get(p.relative_to(ROOT).as_posix())!=digest(p):
+            raise SystemExit("Build inputs are newer than the download tool: "+p.name)
+    image_paths={n:(tool_root/"bin"/n) for n in offsets}
+    for n in ("bootloader.bin","partitions.bin","firmware.bin"):
+        if digest(image_paths[n])!=digest(build/n):raise SystemExit("Download tool firmware is stale")
+    manifest = {"product": "Lyo-D42", "version": VERSION, "release_status": "final",
                 "hardware_validated": False, "board": "ESP32-S3 8MB flash / 8MB OPI PSRAM",
-                "firmware": {name: {"offset": offset, "bytes": (build / name).stat().st_size,
-                                    "sha256": digest(build / name)} for name, offset in offsets.items()},
+                "firmware": {name: {"offset": offset, "bytes": image_paths[name].stat().st_size,
+                                    "sha256": digest(image_paths[name])} for name, offset in offsets.items()},
                 "build_inputs": {p.relative_to(ROOT).as_posix(): digest(p) for p in sorted(inputs)}}
     artifacts = {}
-    fw_readme = """Lyo-D42 0.4.0 release candidate (not hardware qualified)
+    fw_readme = f"""Lyo-D42 {VERSION} final software release (not hardware qualified)
 ESP32-S3, 8 MB flash. Use these offsets in the ESP32-S3 flash tool:
 bootloader.bin 0x0
 partitions.bin 0x8000
+boot_app0.bin 0xE000
 firmware.bin 0x10000
 Never write firmware.bin at 0x0. Disconnect motor power during recovery.
 Erasing flash removes saved network settings, chassis settings and missions.
@@ -63,15 +76,18 @@ See the matching source package docs/RELEASE_VALIDATION.md and docs/UPSTREAM.md.
 Licenses: project GPLv3 (LICENSE), inherited RoboCore AGPLv3 (LICENSE-AGPL).
 Retain individual library notices from the matching source distribution.
 """
-    artifacts["firmware"] = archive("firmware", [build / n for n in offsets], build, "",
-        {"manifest.json": json.dumps(manifest, indent=2), "README.txt": fw_readme,
-         "LICENSE": (ROOT / "LICENSE").read_text(encoding="utf-8"),
-         "LICENSE-AGPL": (ROOT / "LICENSE-AGPL").read_text(encoding="utf-8")})
+    firmware_extra={"manifest.json": json.dumps(manifest, indent=2), "README.txt": fw_readme,
+        "LICENSE": (ROOT/"LICENSE").read_text(encoding="utf-8"),
+        "LICENSE-AGPL": (ROOT/"LICENSE-AGPL").read_text(encoding="utf-8")}
+    for p in (tool_root/"licenses").rglob("*"):
+        if p.is_file():firmware_extra[p.relative_to(tool_root).as_posix()]=p.read_bytes()
+    artifacts["firmware"] = archive("firmware", list(image_paths.values()), tool_root/"bin", "", firmware_extra)
+    artifacts["download-tool-windows"]={"bytes":tool_zip.stat().st_size,"sha256":digest(tool_zip)}
     for lang in ("python", "rust"):
         base = ROOT / "sdk" / lang
         artifacts[lang + "-sdk"] = archive(lang + "-sdk", sources(base), base, f"Lyo-D42-{lang}-sdk/")
-    paths = [ROOT / p for p in ("README.md", "README.zh-CN.md", "AGENTS.md", "LICENSE", "LICENSE-AGPL", "platformio.ini", ".gitignore")]
-    for folder in ("src", "include", "lib", "web", "sdk", "test", "tools", "docs", "python_example", "arduino_example"):
+    paths = [ROOT / p for p in ("README.md", "README.zh-CN.md", "AGENTS.md", "LICENSE", "LICENSE-AGPL", "release.json", "platformio.ini", ".gitignore")]
+    for folder in ("src", "include", "lib", "web", "sdk", "test", "tools", "docs", "models", "examples", "python_example", "arduino_example"):
         paths.extend(sources(ROOT / folder))
     artifacts["source"] = archive("source", paths, ROOT, "Lyo-D42/")
     manifest["artifacts"] = {f"Lyo-D42-{VERSION}-{k}.zip": v for k, v in artifacts.items()}
@@ -79,7 +95,7 @@ Retain individual library notices from the matching source distribution.
     sums = [f"{v['sha256']}  {name}" for name, v in manifest["artifacts"].items()]
     sums.append(f"{digest(OUT / 'manifest.json')}  manifest.json")
     (OUT / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="ascii")
-    print(f"Validated {len(paths)} source files and four archives: {OUT}")
+    print(f"Validated {len(paths)} source files and five archives: {OUT}")
 
 
 if __name__ == "__main__":

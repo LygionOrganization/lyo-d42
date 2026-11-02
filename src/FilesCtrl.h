@@ -2,16 +2,18 @@
 #define FILES_CTRL_H
 
 #include <Arduino.h>
+#include <atomic>
 
 class FilesCtrl {
 private:
-    bool flashStatus = false;
+    std::atomic<bool> flashStatus{false};
 
 public:
     FilesCtrl() {
         // Initialize FilesCtrl
     }
     void init();
+    bool ready() const { return flashStatus; }
     void flash();
     void scan();
     void createMission(String missionName, String content);

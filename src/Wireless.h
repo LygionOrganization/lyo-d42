@@ -8,6 +8,12 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <ArduinoJson.h>
+#include <mutex>
+#include <array>
+#include <vector>
+#include <deque>
+#include <atomic>
+#include <freertos/queue.h>
 
 
 // #define ESP_NOW_SYNC // comment this out to use ESP-NOW for JSON communication
@@ -19,14 +25,8 @@ typedef void (*RelativeStepsCtrlCallback)(int j0, int j1, int j2, int j3);
 
 static uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
-// 0 -> no esp-now receive[default]
-// 1 -> esp-now on, recv cmd from known MAC addr
-// 2 -> esp-now on, recv broadcast cmd
-static int espnowMode = 0;
-
 class Wireless{
     public:
-        bool fakeMac = false;
         bool setAP(String ssid, String password, int wifiChannel);
         bool setSTA(String ssid, String password);
         bool setWifiMode(int mode, String ap_ssid, String ap_password, int wifiChannel, String sta_ssid, String sta_password);
@@ -52,9 +52,23 @@ class Wireless{
         bool sendEspNowJson(uint8_t mac[6], const JsonDocument& jsonCmdInput);
         void setJsonCommandCallback(JsonCommandCallback callback);
         void setRelativeStepsCtrlCallback(RelativeStepsCtrlCallback callback);
-        void addMacToPeerString(String macInput);
+        bool addMacToPeerString(String macInput);
+        static bool normalizeMac(String& mac);
+        bool command(const JsonDocument& in, JsonDocument& out, bool (*persist)(const JsonDocument&) = nullptr);
+        void poll();
+        void setEventCallback(void (*callback)(const JsonDocument&)) { eventCallback = callback; }
         void addMacToPeer(uint8_t mac[6]);
     private:
+        struct Packet { uint8_t mac[6]; char text[250]; };
+        QueueHandle_t rxQueue = nullptr;
+        std::recursive_mutex mutex;
+        std::atomic<int> receiveMode{1};
+        bool initialized = false, jsonEnabled = false, allowAll = false, ledNotice = false, buzzerNotice = false;
+        std::vector<String> controllers;
+        std::deque<String> history;
+        uint32_t sequence = 0;
+        std::atomic<uint32_t> dropped{0};
+        void (*eventCallback)(const JsonDocument&) = nullptr;
         bool staConfigured = false;
         unsigned long staStarted = 0;
         std::vector<MacAddress> knownMacs;

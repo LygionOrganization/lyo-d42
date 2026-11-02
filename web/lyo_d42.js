@@ -1,4 +1,6 @@
-// Lyo-D42 UI. Control commands never wait behind the generic JSON console result.
+// Product mesh and axis-label layout are owned by imu-view.js.
+// ESP-NOW uses its own read-only polling endpoint in espnow.js.
+// Lyo-D42 UI. Tilt telemetry shares the intrinsic Z +90 / rotated-X +180 mounting correction with the IMU view; its X label reversal is display-only. Control commands never wait behind the generic JSON console result.
 (()=>{
  const el=id=>document.getElementById(id),keys=new Set();
  let controlError='',owned=false,position=false,stopping=false,x=0,y=0,pointer=null,busy=false,generation=0,configured=false;

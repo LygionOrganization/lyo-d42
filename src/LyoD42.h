@@ -8,6 +8,8 @@
 class LyoD42 {
  public:
   void begin();
+  void setSettingsPersistence(bool (*callback)(const JsonDocument&)) { persistSettings_=callback; }
+  void receiveNotice() { noticeUntil_.store(millis()+80); }
   void releaseForDebug();
   bool handle(const JsonDocument& in,JsonDocument& out,uint32_t received);
   void snapshot(JsonDocument& out);
@@ -39,7 +41,7 @@ class LyoD42 {
   uint32_t currentReadAt_=0;
   bool nextSegment();
   bool readFeedback();
-  bool save();
+  bool (*persistSettings_)(const JsonDocument&) = nullptr;
   std::mutex mutex_;
   TTLSDClass driver_;
   std::atomic<bool> urgentStop_{false};
@@ -54,7 +56,8 @@ class LyoD42 {
   int target_[2]={0,0},accMultiplier_[2]={0,0};
   double left_=0,right_=0,remaining_=0,segmentDistance_=0,moveSpeed_=0.05;
   int leftSign_=1,rightSign_=1;
-  double maxSpeed_=lyo_d42::maxSpeed,light_=0,minDuty_=0.40;
+  std::atomic<uint32_t> noticeUntil_{0};
+  double maxSpeed_=lyo_d42::maxSpeed,light_=0,minDuty_=0.10;
   uint16_t current_=200,timeout_=3000;
   uint8_t acc_=15;
   const char* state_="starting";

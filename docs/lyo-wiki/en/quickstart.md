@@ -15,6 +15,18 @@ Distance is meters, angle is degrees, positive rotation is counterclockwise. Sta
 
 Default heartbeat timeout is3s. The Settings page accepts100–60000ms while disabled. Position moves, soft stopping and hill hold also need updates. A frozen or disconnected page stops renewing the ESP32-S3 watchdog. Use one control source. Losing page focus stops driving.
 
-Light brightness0 means off; nonzero brightness maps from the default40% PWM minimum to100%. The OLED uses cached battery voltage and updates only when disabled and traffic has been quiet for1s, no more than once per minute after the first idle refresh. Busy periods postpone updates. Chassis tilt has Roll/Pitch only; the IMU debug panel retains relative Yaw.
+Light brightness0 means off; nonzero brightness maps from the default10% PWM minimum to100%.
+
+An explicit `min_duty` saved in `boot.mission` still takes precedence. Disable the chassis and send `{"T":809,"min_duty":0.1}` to set and save a 10% PWM minimum. Zero brightness remains fully off.
+
+ The OLED uses cached battery voltage and updates only when disabled and traffic has been quiet for1s, no more than once per minute after the first idle refresh. Busy periods postpone updates. Chassis telemetry and the IMU view have gravity-only Roll/Pitch, with an intrinsic Z +90°, then rotated-X +180° mounting correction and no heading.
 
 Raw stepper debugging is separate from chassis control; explicitly disable debug outputs before leaving it. See [host control](host.md) for applications.
+
+## Firmware download tool
+
+[Portable Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip), no Python required. Fully extract it, launch Start_Download_Tool.bat, choose the port and start flashing explicitly. Normal updates preserve mission settings; factory reset erases all flash. Use the four matching images and never write firmware.bin at 0x0. Old NVS settings are not supported.
+
+## ESP-NOW messages and commands
+
+The ESP-NOW tab includes a separate Send JSON commands component. Add peers, select one or more recipients (including broadcast once added), and edit a JSON command. Examples fill the editor without sending. Recipients must enable reception and JSON control and authorize the sender MAC. This reuses T413: results confirm local submission and do not automatically return remote execution results. See the [JSON API](api.md).

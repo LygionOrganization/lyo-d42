@@ -9,8 +9,12 @@ extra = 'const commandCatalog='+json.dumps(catalog,ensure_ascii=False,separators
 extra += (root/'web/json-tools.js').read_text(encoding='utf-8')
 html = re.sub(r'/\* JSON_TOOLS_START \*/.*?/\* JSON_TOOLS_END \*/',
               lambda _: '/* JSON_TOOLS_START */\n'+extra+'\n/* JSON_TOOLS_END */',html,flags=re.S)
-html = re.sub(r'/\* IMU_VIEW_START \*/.*?/\* IMU_VIEW_END \*/', lambda _: '/* IMU_VIEW_START */\n' + (root/'web/imu-view.js').read_text(encoding='utf-8-sig') + '\n/* IMU_VIEW_END */', html, flags=re.S)
+mesh = json.loads((root/'web/lyo_d42_model.json').read_text(encoding='utf-8'))
+imu_source = 'const lyoD42Model='+json.dumps(mesh,separators=(',',':'))+';\n'
+imu_source += (root/'web/imu-view.js').read_text(encoding='utf-8-sig')
+html = re.sub(r'/\* IMU_VIEW_START \*/.*?/\* IMU_VIEW_END \*/', lambda _: '/* IMU_VIEW_START */\n' + imu_source + '\n/* IMU_VIEW_END */', html, flags=re.S)
 html = re.sub(r'/\* LYO_D42_START \*/.*?/\* LYO_D42_END \*/', lambda _: '/* LYO_D42_START */\n' + (root/'web/lyo_d42.js').read_text(encoding='utf-8') + '\n/* LYO_D42_END */', html, flags=re.S)
+html = re.sub(r'/\* ESPNOW_START \*/.*?/\* ESPNOW_END \*/', lambda _: '/* ESPNOW_START */\n' + (root/'web/espnow.js').read_text(encoding='utf-8') + '\n/* ESPNOW_END */', html, flags=re.S)
 (root/'web/index.html').write_text(html,encoding='utf-8')
 assert ')HTML"' not in html
 (root / 'src/Web_page.h').write_text(

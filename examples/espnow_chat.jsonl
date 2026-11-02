@@ -1,0 +1,5 @@
+{"T":411,"mode":1,"reliable":true}
+{"T":414,"mac":"FF:FF:FF:FF:FF:FF","reliable":true}
+{"T":416,"enable":false,"allow_all":false,"macs":[],"reliable":true}
+{"T":419,"macs":["FF:FF:FF:FF:FF:FF"],"text":"Hello nearby robots","reliable":true}
+{"T":420,"after":0}

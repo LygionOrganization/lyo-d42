@@ -22,7 +22,7 @@ const assert=require('node:assert/strict');
    await route.fulfill({status:202,json:{accepted:true}});
  });
  await page.goto('http://127.0.0.1:8765/#json');await page.locator('#commandCount').waitFor();
- assert.equal(await page.locator('#commandCount').innerText(),'112');
+ assert.equal(await page.locator('#commandCount').innerText(),String(require('../docs/command-catalog.json').length));
  await page.locator('#commandSearch').fill('732');await page.locator('.command-entry summary').click();
  await page.getByRole('button',{name:'Load command',exact:true}).click();assert.equal(calls.length,0);
  assert.equal(JSON.parse(await page.locator('#jsonInput').inputValue()).T,732);

@@ -1,6 +1,6 @@
 [package]
 name = "lyo-d42"
-version = "0.4.0"
+version = "1.0.0"
 edition = "2021"
 description = "Explicit bounded Lyo-D42 chassis control"
 readme = "README.md"

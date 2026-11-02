@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lyo-d42"
-version = "0.4.0"
+version = "1.0.0"
 description = "Lyo-D42 chassis control over serial, HTTP, WebSocket and CAN"
 requires-python = ">=3.10"
 readme = "README.md"

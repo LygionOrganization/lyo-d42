@@ -1,137 +1,79 @@
-"""Build and package the Windows download tool from the current working tree.
-
-No serial ports are opened. Only allowlisted vendor files and fresh build outputs
-are packaged; previous logs, cached images and single-image updaters are excluded.
-"""
+"""Build a portable Windows Lyo-D42 flasher; never open a serial port."""
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-import configparser
 import hashlib
-import io
 import json
-import os
 import shutil
-import struct
 import subprocess
 import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ENV = 'esp32-s3-devkitc-1-n8r8'
-VENDOR = ROOT / 'download_tool/RoboCore_S3_Download_Tool'
-DEST = ROOT / 'download_tool/RoboCore_S3_Download_Tool'
-EXE = 'flash_download_tool_3.9.9_R2.exe'
-OFFSETS = {'bootloader.bin': 0x0, 'partitions.bin': 0x8000, 'firmware.bin': 0x10000}
+sys.path.insert(0, str(ROOT / 'tools/download_tool'))
+from flasher_core import IMAGE_OFFSETS, validate_images, verify_package
 
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def git(*args):
-    if not (ROOT / '.git').exists():
-        return None
-    return subprocess.check_output(
-        ['git', '-c', f'safe.directory={ROOT.as_posix()}', *args],
-        cwd=ROOT, text=True, encoding='utf-8').strip()
-
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def main():
-    managed_pio = Path.home() / '.platformio/penv' / ('Scripts/pio.exe' if os.name == 'nt' else 'bin/pio')
-    pio = str(managed_pio) if managed_pio.is_file() else shutil.which('pio')
-    if not pio:
-        raise SystemExit('Install PlatformIO before building this package.')
-    subprocess.run([sys.executable, 'tools/embed_web.py'], cwd=ROOT, check=True)
-    subprocess.run([pio, 'run', '-e', ENV], cwd=ROOT, check=True)
-    build = ROOT / '.pio/build' / ENV
-    images = {name: (build / name).read_bytes() for name in OFFSETS}
-    assert images['bootloader.bin'][0] == images['firmware.bin'][0] == 0xE9
-    assert len(images['bootloader.bin']) <= 0x8000
-    assert len(images['partitions.bin']) <= 0x1000
-    # Check that the application fits the actual partition table from this build.
-    entries = []
-    for i in range(0, len(images['partitions.bin']), 32):
-        block = images['partitions.bin'][i:i + 32]
-        magic, kind, subtype, offset, size, label, flags = struct.unpack('<HBBII16sI', block)
-        if magic != 0x50AA:
-            break
-        entries.append({'type': kind, 'subtype': subtype, 'offset': offset,
-                        'size': size, 'label': label.rstrip(b'\0').decode()})
-    app = next(p for p in entries if p['type'] == 0 and p['offset'] == 0x10000)
-    assert len(images['firmware.bin']) <= app['size']
-    assert all(p['offset'] + p['size'] <= 8 * 1024 * 1024 for p in entries)
-
-    files = {f'bin/{name}': data for name, data in images.items()}
-    files[EXE] = (VENDOR / EXE).read_bytes()
-    files['release_note.txt'] = (VENDOR / 'release_note.txt').read_bytes()
-    for name in ('utility.conf', 'security.conf'):
-        files[f'configure/esp32s3/{name}'] = (VENDOR / 'configure/esp32s3' / name).read_bytes()
-    config = configparser.ConfigParser()
-    config.read(VENDOR / 'configure/esp32s3/multi_download.conf', encoding='utf-8')
-    for i in range(14):
-        selected = i < len(OFFSETS)
-        name = list(OFFSETS)[i] if selected else ''
-        config['DOWNLOAD PATH'].update({f'file_sel{i}': str(int(selected)),
-            f'file_path{i}': 'bin\\' + name if selected else '',
-            f'file_offset{i}': hex(OFFSETS[name]) if selected else '',
-            f'file_flag{i}': 'False'})
-    config['DOWNLOAD PATH']['default_path'] = './bin/'
-    config['LOCK']['lock_setting_password'] = ''
-    for key in config['DOWNLOAD']:
-        if key.startswith('com_port'):
-            config['DOWNLOAD'][key] = ''
-        elif key.startswith('autostart'):
-            config['DOWNLOAD'][key] = '0'
-    for key in config['STATISTICS']:
-        config['STATISTICS'][key] = '0'
-    config['ESPTOOL_PARAM'].update({'verify': 'True', 'flash_size': 'keep',
-                                  'flash_freq': 'keep', 'flash_mode': 'keep'})
-    output = io.StringIO()
-    config.write(output)
-    files['configure/esp32s3/multi_download.conf'] = output.getvalue().encode()
+    release = json.loads((ROOT / 'release.json').read_text(encoding='utf-8'))
+    version = release['version']
+    build = ROOT / '.pio/build' / release['environment']
+    out = ROOT / '.pio/releases' / version
+    runtime = ROOT / '.pio/flasher-dist/Lyo-D42-Download-Tool'
+    python = ROOT / '.pio/flasher-build/Scripts/python.exe'
+    if not python.is_file():
+        raise SystemExit('Install tools/download_tool/requirements-build.txt in .pio/flasher-build first.')
+    pio=Path.home()/'.platformio/penv/Scripts/pio.exe'
+    subprocess.run([str(pio),'run','-e',release['environment']],cwd=ROOT,check=True)
+    framework = Path.home() / '.platformio/packages/framework-arduinoespressif32'
+    paths = {n: build / n for n in IMAGE_OFFSETS}
+    paths['boot_app0.bin'] = framework / 'tools/partitions/boot_app0.bin'
+    entries = validate_images({n: p.read_bytes() for n, p in paths.items()})
+    subprocess.run([str(python), '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed',
+        '--name', 'Lyo-D42-Download-Tool', '--distpath', str(ROOT / '.pio/flasher-dist'),
+        '--workpath', str(ROOT / '.pio/flasher-work'), '--specpath', str(ROOT / '.pio/flasher-spec'),
+        '--paths', str(ROOT / 'tools/download_tool'), '--collect-all', 'esptool',
+        str(ROOT / 'tools/download_tool/lyo_d42_download.py')], cwd=ROOT, check=True)
+    (runtime / 'bin').mkdir(exist_ok=True)
+    for name, path in paths.items():shutil.copy2(path, runtime / 'bin' / name)
     for name in ('README.md', 'README.zh-CN.md', 'Start_Download_Tool.bat', 'Verify_Package.ps1'):
-        files[name] = (ROOT / 'tools/download_tool' / name).read_bytes()
-
-    source_hashes = {}
-    for folder in ('src', 'include', 'lib', 'web'):
-        for path in sorted((ROOT / folder).rglob('*')):
-            if path.is_file() and path.suffix in ('.h', '.cpp', '.c', '.ino', '.html', '.js', '.properties', '.json'):
-                source_hashes[path.relative_to(ROOT).as_posix()] = digest(path.read_bytes())
-    for name in ('platformio.ini', 'tools/embed_web.py', 'tools/pio_python_path.py'):
-        source_hashes[name] = digest((ROOT / name).read_bytes())
-    manifest = {
-        'package': 'RoboCore_S3_Download_Tool',
-        'built_at': datetime.now(timezone(timedelta(hours=8))).isoformat(timespec='seconds'),
-        'supported_boards': ['RoboCore S3', 'Robot Driver with ESP32S3 Lite'],
-        'environment': ENV, 'flash_size': '8MB', 'hardware_validated': False,
-        'source_commit': git('rev-parse', 'HEAD'),
-        'working_tree_dirty': bool(git('status', '--porcelain')),
-        'source_tree_sha256': digest(json.dumps(source_hashes, sort_keys=True).encode()),
-        'source_files': source_hashes,
-        'images': {f'bin/{name}': hex(offset) for name, offset in OFFSETS.items()},
-        'partitions': entries,
-        'files': {name: {'bytes': len(data), 'sha256': digest(data)} for name, data in files.items()},
-    }
-    files['manifest.json'] = (json.dumps(manifest, indent=2) + '\n').encode()
-    files['SHA256SUMS.txt'] = ''.join(f'{digest(data)}  {name}\n' for name, data in files.items()).encode()
-    # Write exactly the named release files; never recurse through runtime data.
-    for name, data in files.items():
-        target = DEST / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.is_file() or target.read_bytes() != data:
-            target.write_bytes(data)
-    archive = ROOT / '.pio/RoboCore_S3_Download_Tool.zip'
+        shutil.copy2(ROOT / 'tools/download_tool' / name, runtime / name)
+    for name in ('LICENSE', 'LICENSE-AGPL'):shutil.copy2(ROOT / name, runtime / name)
+    subprocess.run([str(python), str(ROOT / 'tools/download_tool/collect_notices.py'), str(runtime / 'licenses/python')], check=True)
+    for base, label in ((ROOT / 'lib', 'project-libraries'),
+            (ROOT / '.pio/libdeps' / release['environment'], 'firmware-dependencies'), (framework, 'arduino-framework')):
+        for p in base.rglob('*'):
+            if p.is_file() and any(k in p.name.lower() for k in ('license', 'copying', 'notice', 'copyright')) and p.suffix.lower() in ('', '.txt', '.md', '.rst'):
+                target = runtime / 'licenses' / label / p.relative_to(base)
+                target.parent.mkdir(parents=True, exist_ok=True);shutil.copy2(p, target)
+    files = {p.relative_to(runtime).as_posix(): dict(bytes=p.stat().st_size, sha256=digest(p))
+        for p in sorted(runtime.rglob('*')) if p.is_file() and p.name not in ('manifest.json', 'SHA256SUMS.txt')}
+    sources = {p.relative_to(ROOT).as_posix(): digest(p) for folder in ('src', 'include', 'lib', 'web')
+        for p in sorted((ROOT / folder).rglob('*')) if p.is_file()}
+    for p in (ROOT / 'release.json', ROOT / 'platformio.ini', ROOT/'tools/pio_python_path.py', ROOT/'tools/embed_web.py', ROOT/'tools/package_download_tool.py', *sorted((ROOT / 'tools/download_tool').glob('*'))):
+        if p.is_file():sources[p.relative_to(ROOT).as_posix()] = digest(p)
+    manifest = dict(product='Lyo-D42', version=version, release_status='final', chip='esp32s3', platform='windows-x86_64', flash_size='8MB',
+        hardware_validated=False, built_at=datetime.now(timezone(timedelta(hours=8))).isoformat(timespec='seconds'),
+        images={f'bin/{n}': hex(o) for n, o in IMAGE_OFFSETS.items()}, partitions=entries, source_files=sources, files=files)
+    (runtime / 'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8')
+    sums = [f"{v['sha256']}  {n}" for n, v in files.items()]
+    sums.append(f"{digest(runtime / 'manifest.json')}  manifest.json")
+    (runtime / 'SHA256SUMS.txt').write_text('\n'.join(sums)+'\n', encoding='utf-8')
+    verify_package(runtime)
+    report = ROOT / '.pio/flasher-self-test.json'
+    subprocess.run([str(runtime / 'Lyo-D42-Download-Tool.exe'), '--self-test', '--report', str(report)], check=True, timeout=90)
+    result = json.loads(report.read_text(encoding='utf-8'))
+    assert result['ok'] and not result['hardware_accessed']
+    guard_log=ROOT/'.pio/flasher-port-guard.log'
+    guard=subprocess.run([str(runtime/'Lyo-D42-Download-Tool.exe'),'--flash','--port=-invalid','--log',str(guard_log)],timeout=30)
+    assert guard.returncode!=0 and 'Select a serial port' in guard_log.read_text(encoding='utf-8')
+    out.mkdir(parents=True, exist_ok=True)
+    archive = out / f'Lyo-D42-{version}-download-tool-windows.zip'
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
-        for name, data in files.items():
-            z.writestr('RoboCore_S3_Download_Tool/' + name, data)
-    with zipfile.ZipFile(archive) as z:
-        assert z.testzip() is None
-        assert len(z.namelist()) == len(files)
-        for name, data in files.items():
-            assert z.read('RoboCore_S3_Download_Tool/' + name) == data
-    subprocess.run([sys.executable, 'tools/package_robocore_firmware.py'], cwd=ROOT, check=True)
-    print(f'Validated package: {archive}', flush=True)
+        for p in sorted(runtime.rglob('*')):
+            if p.is_file():z.write(p, 'Lyo-D42-Download-Tool/'+p.relative_to(runtime).as_posix())
+    with zipfile.ZipFile(archive) as z:assert z.testzip() is None
+    print(f'Validated portable Windows tool: {archive}')
 
-
-if __name__ == '__main__':
-    main()
+if __name__ == '__main__':main()

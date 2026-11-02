@@ -1,16 +1,17 @@
 # 上位机开发：Python 与 Rust SDK
 
-适用于Lyo-D42固件 **0.4.0**。先查询状态，再明确启用低速例程。速度上限0.32m/s；所有新运动例程同时发送m/s²加速度。默认心跳3秒，同一时刻只使用一个控制源。
+适用于Lyo-D42固件 **1.0.0**。先查询状态，再明确启用低速例程。速度上限0.32m/s；所有新运动例程同时发送m/s²加速度。默认心跳3秒，同一时刻只使用一个控制源。
 
 ## 下载
 
-- [完整项目源码（含两个SDK及例程）](assets/Lyo-D42-0.4.0-source.zip)
-- [Python SDK](assets/Lyo-D42-0.4.0-python-sdk.zip)
-- [Rust SDK](assets/Lyo-D42-0.4.0-rust-sdk.zip)
-- [固件包](assets/Lyo-D42-0.4.0-firmware.zip)
+- [完整项目源码（含两个SDK及例程）](assets/Lyo-D42-1.0.0-source.zip)
+- [Python SDK](assets/Lyo-D42-1.0.0-python-sdk.zip)
+- [Rust SDK](assets/Lyo-D42-1.0.0-rust-sdk.zip)
+- [Windows 下载工具（免 Python）](assets/Lyo-D42-1.0.0-download-tool-windows.zip)
+- [固件包](assets/Lyo-D42-1.0.0-firmware.zip)
 - [校验与构建清单](assets/manifest.json) · [SHA256SUMS](assets/SHA256SUMS.txt)
 
-这些是本次构建的发布候选文件，不代表已完成实机验收；具体检查见源码内docs/RELEASE_VALIDATION.md。固件包按清单地址烧录，不能将firmware.bin写到0x0。
+这些是本次构建的最终软件版文件，不代表已完成实机验收；具体检查见源码内docs/RELEASE_VALIDATION.md。固件包按清单地址烧录，不能将firmware.bin写到0x0。
 
 ## 按通信方式开始
 

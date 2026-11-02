@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>lyo_d42_description</name>
+  <version>1.0.0</version>
+  <description>Lygion Lyo-D42 low-poly visual mesh and URDF starter assets.</description>
+  <maintainer email="maintainer@example.invalid">Lygion</maintainer>
+  <license>CC-BY-4.0</license>
+  <url type="website">https://wiki.lygion.ai/reference/robots/lyo-d42/</url>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

@@ -1,9 +1,13 @@
-# Lyo-D42 release procedure
+# Lyo-D42 final release procedure
 
-1. Update version, protocol docs, SDK examples and wiki source pages together. Keep the0.32m/s cap in firmware, UI and SDKs. Preserve all third-party license notices.
-2. Run python tools/embed_web.py, then pio run. Run chassis/CAN/OLED/IMU host tests and UI tests; run Python SDK tests and cargo test --all-targets for Rust. Record actual results in RELEASE_VALIDATION.md, distinguishing host/platform/hardware checks.
-3. Run python tools/package_release.py after successful compilation. It creates source, firmware, Python SDK and Rust SDK ZIPs under .pio/releases/0.4.0 plus a SHA256 manifest. Firmware/source hashes bind the build inputs; hardware_validated remains false until separately established.
-4. Use tools/sync_lyo_wiki.py to copy current docs and candidate downloads to the existing wiki workspace. Build MkDocs locally, inspect warnings and check relative links.
-5. Review artifacts, license attribution, protocol compatibility and physical acceptance. Flashing, package-registry publication, GitHub releases and remote wiki deployment are separate explicit actions; this workflow does not perform them.
+The version and software release status are recorded in release.json. Application settings use boot.mission exclusively; no NVS fallback or old-program migration is maintained.
 
-Inherited RoboCore packaging tools are legacy references. Only package_release.py is the Lyo-D42 distribution entry point. No secrets, toolchains, caches, .git, local settings or absolute workspace paths belong in ZIPs. Firmware offsets: bootloader0x0, partitions0x8000, application0x10000; flash8MB. Do not write application-only firmware.bin at0x0.
+1. Synchronize firmware version, SDK metadata, JSON documentation and wiki source pages. Run python tools/embed_web.py, host tests, browser tests, Python SDK tests and Rust cargo test --locked --offline --all-targets. Run pio run after the last firmware source change.
+2. On Windows, create .pio/flasher-build with Python 3.14 (Tk required). Install tools/download_tool/requirements-build.txt in that isolated environment. Run its Python interpreter on tools/package_download_tool.py. This builds a portable executable with esptool and performs frozen runtime verification; it never opens a serial port.
+3. Update docs/RELEASE_VALIDATION.md with actual results and remaining hardware limitations. Run python tools/package_release.py. Five ZIPs and manifest.json / SHA256SUMS.txt are produced under .pio/releases/1.0.0. Inspect all hashes and ZIP contents. Retain project and dependency notices.
+4. Run tools/sync_lyo_wiki.py --wiki PATH to copy current pages and artifacts to an existing local wiki checkout. It does not deploy. Preserve unrelated local changes.
+5. Flashing devices, uploading package registries, GitHub releases and remote wiki deployment remain separate explicit actions.
+
+Firmware package offsets: bootloader 0x0, partition table 0x8000, boot_app0 0xE000, application 0x10000. All four images are required for this package. Normal download-tool updates do not erase all flash; the explicit factory-reset option does. The Windows GUI never selects a port or starts flashing automatically. Package self-tests are read-only and make no hardware claims. Software status final is distinct from hardware_validated, which remains false until physical acceptance.
+
+Only package_release.py is the distribution entry point; package_download_tool.py prepares its portable-tool input. Inherited RoboCore packaging scripts do not produce Lyo-D42 distributions. Never package local caches, .git, credentials, build environments or absolute workspace paths.

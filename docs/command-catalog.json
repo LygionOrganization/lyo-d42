@@ -1389,8 +1389,8 @@
       "en": "Communication and system"
     },
     "note": {
-      "zh": "mode：0 关闭接收，1 接收可信 MAC，2 接收广播。",
-      "en": "mode: 0 receive off, 1 trusted MAC reception, 2 broadcast reception."
+      "zh": "mode=0 关闭接收，1 开启消息接收。JSON 控制由 T416 独立授权。保存到 boot.mission，不接受旧版 mode=2。",
+      "en": "mode=0 receive off, 1 receive messages. T416 separately authorizes JSON control. Saved in boot.mission; mode=2 is rejected."
     },
     "sample": {
       "T": 411,
@@ -1426,8 +1426,8 @@
       "en": "Communication and system"
     },
     "note": {
-      "zh": "mac 为冒号分隔的 MAC；data 为转义的 JSON 字符串。使用 250 字节补零帧，不能任意发送大对象。",
-      "en": "mac is colon-separated; data is an escaped JSON string. Uses a zero-padded 250-byte frame, not arbitrary large objects."
+      "zh": "向已添加对端发送原始 JSON；data 为转义后的 JSON 字符串。无线内容最多249 UTF-8字节，完整上位机指令最多255字节。ok仅表示本机协议栈提交，不确认远端执行；接收方须开启接收、JSON控制并授权本机MAC。",
+      "en": "Send raw JSON to an added peer; data is an escaped JSON string. At most249 UTF-8 payload bytes and255 bytes per complete host request. ok means local stack submission, not remote execution. Recipients must enable reception/JSON control and authorize the sender MAC."
     },
     "sample": {
       "T": 413,
@@ -1446,8 +1446,8 @@
       "en": "Communication and system"
     },
     "note": {
-      "zh": "mac 为对端 MAC 地址；先确认双方 Wi-Fi 信道相同。",
-      "en": "mac is the peer MAC; both devices must use the same Wi-Fi channel."
+      "zh": "接受 12 位十六进制或冒号分隔 MAC，自动大写；按 T+MAC 去重保存 boot.mission。添加对端不自动授予控制权限。",
+      "en": "Accepts 12 hex digits or colon-separated MAC, normalized to uppercase. Saved by T+MAC without duplicates. Adding a peer does not authorize control."
     },
     "sample": {
       "T": 414,
@@ -1455,22 +1455,22 @@
     }
   },
   {
-    "T": 415,
+    "T": 422,
     "title": {
-      "zh": "ESP-NOW 模拟 MAC 开关",
-      "en": "ESP-NOW synthetic MAC option"
+      "zh": "删除 ESP-NOW 对端",
+      "en": "Delete ESP-NOW peer"
     },
     "group": {
       "zh": "通信与系统",
       "en": "Communication and system"
     },
     "note": {
-      "zh": "fake 为兼容应用的模拟 MAC 开关；常规通信保持 0。",
-      "en": "fake is a synthetic MAC option for legacy applications; keep 0 for normal communication."
+      "zh": "删除无线对端、boot.mission 中该 MAC 的全部 T414 记录及 T416 白名单引用；保留其它对端与全局权限。重复删除不增长文件，T422 本身不保存为任务行。",
+      "en": "Remove the radio peer, all matching boot.mission T414 records and T416 allowlist references. Preserve other peers and global policy. Idempotent; never append a T422 startup record."
     },
     "sample": {
-      "T": 415,
-      "fake": 0
+      "T": 422,
+      "mac": "AA:BB:CC:DD:EE:FF"
     }
   },
   {
@@ -1514,24 +1514,6 @@
     },
     "sample": {
       "T": 600
-    }
-  },
-  {
-    "T": 601,
-    "title": {
-      "zh": "清空 NVS",
-      "en": "Erase NVS"
-    },
-    "group": {
-      "zh": "通信与系统",
-      "en": "Communication and system"
-    },
-    "note": {
-      "zh": "清空 NVS 设置；与任务文件系统不同。此操作不可撤销。",
-      "en": "Erases NVS settings, separate from mission storage. Irreversible."
-    },
-    "sample": {
-      "T": 601
     }
   },
   {
@@ -1915,6 +1897,125 @@
     }
   },
   {
+    "T": 416,
+    "title": {
+      "zh": "ESP-NOW 控制权限",
+      "en": "ESP-NOW control policy"
+    },
+    "group": {
+      "zh": "通信与系统",
+      "en": "Communication and system"
+    },
+    "note": {
+      "zh": "完整 macs 列表替换白名单；也可用 mac + allowed 增量更新，省略 enable / allow_all 保留原值。白名单必须是已添加的单播对端。",
+      "en": "macs replaces the allowlist; mac + allowed patches one peer. Omitted enable / allow_all remain unchanged. Allowlist entries must be added unicast peers."
+    },
+    "sample": {
+      "T": 416,
+      "enable": false,
+      "allow_all": false,
+      "macs": []
+    }
+  },
+  {
+    "T": 417,
+    "title": {
+      "zh": "ESP-NOW 接收灯光提示",
+      "en": "ESP-NOW receive light notice"
+    },
+    "group": {
+      "zh": "通信与系统",
+      "en": "Communication and system"
+    },
+    "note": {
+      "zh": "保存接收闪灯开关，Lyo-D42 射灯短暂闪烁后恢复原亮度。",
+      "en": "Persist receive flash setting. Briefly flashes the Lyo-D42 spotlight and restores its brightness."
+    },
+    "sample": {
+      "T": 417,
+      "enable": true
+    }
+  },
+  {
+    "T": 418,
+    "title": {
+      "zh": "ESP-NOW 接收蜂鸣提示",
+      "en": "ESP-NOW receive buzzer notice"
+    },
+    "group": {
+      "zh": "通信与系统",
+      "en": "Communication and system"
+    },
+    "note": {
+      "zh": "保存蜂鸣开关；Lyo-D42 无独立蜂鸣器，不发声；为 RoboCore S3 移植保留。",
+      "en": "Persist buzzer setting. Lyo-D42 has no independent buzzer and stays silent; reserved for a RoboCore S3 port."
+    },
+    "sample": {
+      "T": 418,
+      "enable": false
+    }
+  },
+  {
+    "T": 419,
+    "title": {
+      "zh": "发送 ESP-NOW 聊天消息",
+      "en": "Send ESP-NOW chat message"
+    },
+    "group": {
+      "zh": "通信与系统",
+      "en": "Communication and system"
+    },
+    "note": {
+      "zh": "macs 为一个或多个对端，支持广播。text 为文字，永不当作 JSON 执行。仅报告协议栈提交结果。",
+      "en": "macs selects one or more peers or broadcast. text is never executed as JSON. Reports stack submission, not confirmed delivery."
+    },
+    "sample": {
+      "T": 419,
+      "macs": [
+        "FF:FF:FF:FF:FF:FF"
+      ],
+      "text": "Hello"
+    }
+  },
+  {
+    "T": 420,
+    "title": {
+      "zh": "ESP-NOW 状态与消息队列",
+      "en": "ESP-NOW status and message queue"
+    },
+    "group": {
+      "zh": "通信与系统",
+      "en": "Communication and system"
+    },
+    "note": {
+      "zh": "查询模式、权限、对端、提示、信道、丢包计数及 after 序号之后最多 6 条短时消息；无心跳副作用。",
+      "en": "Read mode, policy, peers, notices, channel, drops and up to six volatile events after a sequence number. Does not renew motion heartbeat."
+    },
+    "sample": {
+      "T": 420,
+      "after": 0
+    }
+  },
+  {
+    "T": 421,
+    "title": {
+      "zh": "导出启动配置",
+      "en": "Export startup settings"
+    },
+    "group": {
+      "zh": "通信与系统",
+      "en": "Communication and system"
+    },
+    "note": {
+      "zh": "从 boot.mission 分页读取最多 6 条配置；有 next 则继续。包含 Wi-Fi 密码；不包含运动指令或聊天记录。",
+      "en": "Read up to six boot.mission settings; continue at next when present. Includes Wi-Fi passwords. Excludes motion commands and chat records."
+    },
+    "sample": {
+      "T": 421,
+      "offset": 0
+    }
+  },
+  {
     "T": 800,
     "title": {
       "zh": "停车停用",
@@ -2072,8 +2173,8 @@
       "en": "Lyo-D42 chassis"
     },
     "note": {
-      "zh": "亮度0关闭；非零映射到最小PWM占空比（默认40%）至100%。不续期运动心跳。",
-      "en": "Brightness0 is off; nonzero maps from minimum PWM duty (default40%) to100%. Does not renew motion heartbeat."
+      "zh": "亮度0关闭；非零映射到最小PWM占空比（默认10%）至100%。不续期运动心跳。",
+      "en": "Brightness0 is off; nonzero maps from minimum PWM duty (default10%) to100%. Does not renew motion heartbeat."
     },
     "sample": {
       "T": 807,
@@ -2117,7 +2218,7 @@
       "T": 809,
       "can_id": 1,
       "max_speed": 0.32,
-      "min_duty": 0.4,
+      "min_duty": 0.1,
       "timeout_ms": 3000,
       "current": 200,
       "reliable": true

@@ -103,6 +103,7 @@ rows = '''0|停止任务循环|Stop mission loop
 413|发送 ESP-NOW JSON|Send ESP-NOW JSON
 414|添加 ESP-NOW 对端|Add ESP-NOW peer
 415|ESP-NOW 模拟 MAC 开关|ESP-NOW synthetic MAC option
+422|删除 ESP-NOW 对端|Delete ESP-NOW peer
 501|发送 CAN 帧|Send CAN frame
 600|重启主控|Restart controller
 601|清空 NVS|Erase NVS
@@ -167,7 +168,7 @@ notes = {
 310:('source 必须以 draft_ 开头；name 为目标名称。覆盖已有目标必须显式传 overwrite:true。','source must start with draft_; name is the destination. Overwriting requires explicit overwrite:true.'),
 400:('mode=0 关闭 Wi-Fi，1 开启 AP+STA；channel 为信道，ap_* 为热点参数，sta_* 为路由器参数。更改后可能断线。','mode=0 disables Wi-Fi; 1 enables AP+STA. channel selects channel; ap_* configures hotspot, sta_* router credentials. Connection may drop.'),
 410:('longrange：0 普通模式，1 长距离模式；双方需支持并使用兼容模式、同一信道。','longrange: 0 normal, 1 long range. Both peers need compatible mode and the same channel.'),
-411:('mode：0 关闭接收，1 接收可信 MAC，2 接收广播。','mode: 0 receive off, 1 trusted MAC reception, 2 broadcast reception.'),
+411:('Lyo-D42：0 关闭接收，1 开启，2 兼容别名；JSON 控制由 T416 独立授权。','Lyo-D42: 0 receive off, 1 on, 2 legacy alias. T416 separately authorizes JSON control.'),
 413:('mac 为冒号分隔的 MAC；data 为转义的 JSON 字符串。使用 250 字节补零帧，不能任意发送大对象。','mac is colon-separated; data is an escaped JSON string. Uses a zero-padded 250-byte frame, not arbitrary large objects.'),
 414:('mac 为对端 MAC 地址；先确认双方 Wi-Fi 信道相同。','mac is the peer MAC; both devices must use the same Wi-Fi channel.'),
 415:('fake 为兼容应用的模拟 MAC 开关；常规通信保持 0。','fake is a synthetic MAC option for legacy applications; keep 0 for normal communication.'),
@@ -182,7 +183,7 @@ reviewed={c['T']:c for c in reviewed}
 catalog=[]
 for row in rows.splitlines():
     n,zh,en=row.split('|'); n=int(n)
-    if n==9999: continue
+    if n==9999 or n not in reviewed: continue
     group = ('任务脚本','Missions') if 300<=n<=310 else ('总线设备','Bus devices') if 700<=n<740 else ('板载惯性传感器','Onboard IMU') if n==740 else ('舵机','Servos') if 10<=n<=37 or 100<=n<=119 else ('机械臂预设','Arm presets') if 130<=n<=147 else ('外接模块','External modules') if 200<=n<=212 else ('通信与系统','Communication and system')
     note=notes.get(n,('按示例字段设置参数；执行前确认目标设备和供电。','Set fields as shown; verify target hardware and power before execution.'))
     if 130<=n<=147: note=('仅用于匹配固件几何参数、舵机 ID 和零位的机械臂；不是任意机械臂通用接口。数组顺序为四个关节/坐标分量。','Only for arms matching firmware geometry, servo IDs and zeros; not a universal arm API. Arrays contain four ordered joints/coordinates.')
@@ -196,6 +197,6 @@ for row in rows.splitlines():
 # The reviewed catalog is an allowlist; do not reintroduce excluded raw commands.
 catalog=[reviewed[c['T']] for c in catalog if c['T'] in reviewed]
 present={c['T'] for c in catalog}
-catalog.extend(c for n,c in sorted(reviewed.items()) if 800<=n<=811 and n not in present)
+catalog.extend(c for n,c in sorted(reviewed.items()) if n not in present)
 (ROOT/'docs/command-catalog.json').write_text(json.dumps(catalog,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 print(f'Built {len(catalog)} command entries')

@@ -97,3 +97,6 @@ void loop() {
   delay(1);
 }
 ```
+
+
+对接本仓库 Lyo-D42 固件时，默认只收消息。执行 JSON 还需要 T416 显式开启并授权发送端 MAC；T414 添加对端本身不授权。详见 Lyo-D42 API 的 ESP-NOW 扩展。

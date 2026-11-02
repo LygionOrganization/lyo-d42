@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- Lyo-D42 by Lygion, CC BY 4.0. Visual-only starter; no dynamics invented. -->
+<robot name="lyo_d42">
+  <link name="base_footprint"/>
+  <joint name="footprint_to_base" type="fixed"><parent link="base_footprint"/><child link="base_link"/></joint>
+  <link name="base_link">
+    <visual><geometry><mesh filename="package://lyo_d42_description/meshes/lyo_d42_visual.dae"/></geometry></visual>
+    <!-- Conservative outer box; replace for accurate collision planning. -->
+    <collision><origin xyz="0 0 0.043250000"/><geometry><box size="0.197599998 0.197600006 0.086500000"/></geometry></collision>
+  </link>
+</robot>

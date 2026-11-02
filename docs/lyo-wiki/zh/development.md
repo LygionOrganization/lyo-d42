@@ -49,6 +49,8 @@ python test/run_chassis_tests.py --can
 
 ## SDK 与发布检查
 
-项目根目录和两个 SDK 目录均有 AGENTS.md。先阅读其不变量。运行 Python SDK 单元测试、`cargo test --all-targets --manifest-path sdk/rust/Cargo.toml` 和 UI 回归，再执行 `python tools/package_release.py`。发布候选包含源码、固件、两个 SDK、SHA256 清单及验证记录。工具不会自动烧录、上传包仓库或部署网站。
+项目根目录和两个 SDK 目录均有 AGENTS.md。先阅读其不变量。运行 Python SDK 单元测试、`cargo test --all-targets --manifest-path sdk/rust/Cargo.toml` 和 UI 回归，再执行 `python tools/package_release.py`。最终版包含源码、固件、两个 SDK、SHA256 清单及验证记录。工具不会自动烧录、上传包仓库或部署网站。
 
 `tools/sync_lyo_wiki.py --wiki <wiki目录>` 同步经过校验的本地资料和下载包。`docs/RELEASE_VALIDATION.md` 区分主机测试与实机验收；没有实机结论时不能宣称温升、力矩或停止距离已经达标。
+
+最终版发布前，先运行 tools/package_download_tool.py 制作带运行库的 Windows 下载工具，再运行 tools/package_release.py 生成五个包；构建环境见 docs/RELEASING.md。应用参数只存 boot.mission，不再兼容旧 NVS。

@@ -4,7 +4,7 @@
 
 An ESP32-S3 differential-drive mobile robot platform with two stepper motors, a browser control panel, and Python and Rust SDKs.
 
-**Firmware 0.4.0** · **0.32 m/s wheel speed limit** · **USB CDC / UART / HTTP / WebSocket / CAN**
+**Firmware 1.0.0** · **0.32 m/s wheel speed limit** · **USB CDC / UART / HTTP / WebSocket / CAN**
 
 [Quick start](#quick-start) · [Host SDKs](#host-sdks) · [Documentation](#documentation) · [Build](#build-from-source)
 
@@ -12,14 +12,16 @@ An ESP32-S3 differential-drive mobile robot platform with two stepper motors, a 
 
 | Capability | Behavior |
 |---|---|
+| ESP-NOW | Local text chat, peer selection, receive notices and explicit MAC-based JSON authorization |
+| Settings | boot.mission only; no old NVS migration; export/import in the Web UI |
 | Web driving | Joystick and keyboard control; switch between English and Chinese |
 | Motion control | Wheel or body velocity, relative distance and rotation; explicit acceleration in m/s² |
 | Soft stopping | Optional deceleration using the selected acceleration |
 | Automatic hill hold | Drive normally, then hold at current register 60 after stopping; release torque when disabled |
 | Communication watchdog | Default 3 seconds; configurable from the API or web settings |
 | Feedback | Wheel speed, battery voltage, driver temperatures and optional raw current |
-| Tilt | Roll and Pitch adjusted for the vertical PCB installation; relative Yaw remains in IMU debugging |
-| Lighting and display | Spotlight PWM starts at 40%; OLED voltage refreshes only during quiet idle periods |
+| Tilt | Gravity-only Roll/Pitch with an intrinsic Z +90°, then rotated-X +180° mounting correction; no heading estimate |
+| Lighting and display | Spotlight PWM starts at 10%; OLED voltage refreshes only during quiet idle periods |
 
 All chassis motion interfaces enforce the **0.32 m/s** wheel limit. Faults, watchdog expiry and T800 bypass soft stopping. Startup and fault recovery never resume an old motion command.
 
@@ -114,14 +116,18 @@ Edit `web/index.html` and `web/lyo_d42.js`, then regenerate the embedded page be
 python tools/package_release.py
 ```
 
-Packaging creates source, firmware, Python SDK and Rust SDK ZIPs plus a SHA256 manifest under `.pio/releases/0.4.0/`. It does not flash hardware or publish remotely. Application-only `firmware.bin` belongs at **0x10000**, not 0x0; use the firmware package's offset manifest.
+Packaging creates the portable Windows download tool, source, firmware, Python SDK and Rust SDK ZIPs plus a SHA256 manifest under `.pio/releases/1.0.0/`. It does not flash hardware or publish remotely. Application-only `firmware.bin` belongs at **0x10000**, not 0x0; use the firmware package's offset manifest.
 
 ## Project status
 
-This is a release candidate with firmware builds, host regression tests, SDK tests and browser checks. See the [validation record](docs/RELEASE_VALIDATION.md) for the exact scope. Electrical behavior, motor noise, temperature, braking distance and hill-hold capability still require hardware acceptance; packages retain `hardware_validated: false`.
+This is the 1.0.0 final software release, verified with firmware builds, host regression tests, SDK tests and browser checks. See the [validation record](docs/RELEASE_VALIDATION.md) for the exact scope. Electrical behavior, motor noise, temperature, braking distance and hill-hold capability still require hardware acceptance; packages retain `hardware_validated: false`.
 
-The display name is **Lyo-D42** and the project/NVS identifier is **lyo-d42**. Legacy settings are read only when the current namespace is absent; new saves use the current namespace. Raw stepper debugging is separate from the chassis watchdog and requires explicit output disable.
+The display name is **Lyo-D42** and the project identifier is **lyo-d42**. Application settings use boot.mission exclusively. Old NVS settings are not read or migrated. Raw stepper debugging is separate from the chassis watchdog and requires explicit output disable.
 
 ## License and attribution
 
 The project's [GPLv3 license](LICENSE) is retained alongside the inherited RoboCore [AGPLv3 license](LICENSE-AGPL). Individual libraries retain their own notices. See [upstream provenance](docs/UPSTREAM.md) for the source revision and scope. Inherited generic examples are references, not the Lyo-D42 protocol specification.
+
+## Windows firmware download tool
+
+Use the 1.0.0 download-tool ZIP from the release folder. Fully extract it and run `Start_Download_Tool.bat`. No Python installation is required. It verifies the package, requires explicit COM selection and never flashes automatically. Four images include OTA initialization; normal updates preserve mission settings when partition layouts match. Factory reset is an explicit erase-all option. See [tool instructions](tools/download_tool/README.md).

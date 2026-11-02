@@ -1,17 +1,18 @@
 # Host development with Python and Rust
 
-Firmware0.4.0 supports USB CDC, UART0, HTTP, WebSocket and CAN. SDKs use explicit acceleration in m/s² and enforce a0.32m/s wheel cap. They never start movement or an independent background heartbeat on connection.
+Firmware1.0.0 supports USB CDC, UART0, HTTP, WebSocket and CAN. SDKs use explicit acceleration in m/s² and enforce a0.32m/s wheel cap. They never start movement or an independent background heartbeat on connection.
 
 ## Downloads
 
-- [Complete source, SDKs and examples](assets/Lyo-D42-0.4.0-source.zip)
-- [Python SDK](assets/Lyo-D42-0.4.0-python-sdk.zip)
-- [Rust SDK](assets/Lyo-D42-0.4.0-rust-sdk.zip)
-- [Firmware candidate](assets/Lyo-D42-0.4.0-firmware.zip)
+- [Complete source, SDKs and examples](assets/Lyo-D42-1.0.0-source.zip)
+- [Python SDK](assets/Lyo-D42-1.0.0-python-sdk.zip)
+- [Rust SDK](assets/Lyo-D42-1.0.0-rust-sdk.zip)
+- [Portable Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip)
+- [Firmware](assets/Lyo-D42-1.0.0-firmware.zip)
 - [Build and SHA256 manifest](assets/manifest.json)
 - [SHA256SUMS](assets/SHA256SUMS.txt)
 
-These are release candidates, not hardware qualification. See docs/RELEASE_VALIDATION.md in the source. Firmware offsets are in the package; never flash application-only firmware.bin at0x0.
+These are final software release artifacts, not hardware qualification. See docs/RELEASE_VALIDATION.md in the source. Firmware offsets are in the package; never flash application-only firmware.bin at0x0.
 
 ## Start with state queries
 

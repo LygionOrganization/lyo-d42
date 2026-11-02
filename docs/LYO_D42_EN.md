@@ -1,4 +1,4 @@
-# Lyo-D42 0.4.0
+# Lyo-D42 1.0.0
 
 ESP32-S3 dual-stepper chassis firmware with a language-switchable English/Chinese web console and USB CDC, UART0, HTTP, WebSocket and CAN control. Python and Rust SDKs are included in sdk/.
 
@@ -24,6 +24,6 @@ Native USB CDC uses the Type-C USB port. Type-C UART connects UART0 at1Mbps and 
 
 Left wheel ID1, right ID2; public wheel speeds are positive forward. Wheel diameter69mm, track159mm, gearbox5.1818181818182,3200 microsteps/motor revolution. Do not reverse the public right-wheel sign again.
 
-Current feedback is optional raw register data with a validity flag, not calibrated amperes. Chassis tilt swaps the original Roll/Pitch and subtracts90° from the new Pitch; no chassis yaw is integrated. The IMU debug view retains relative yaw.
+Current feedback is optional raw register data with a validity flag, not calibrated amperes. Chassis tilt and the IMU view use gravity-only Roll/Pitch with an intrinsic Z +90°, then rotated-X +180° mounting correction. Heading and quaternion/gyro integration are removed; T740 retains raw XYZ acceleration and angular velocity.
 
 Build with pio run; regenerate web sources with python tools/embed_web.py. Use tools/package_release.py for Lyo-D42 release candidates. See RELEASE_VALIDATION.md for actual checks. Hardware electrical behavior, current readings, braking distance and thermal performance remain subject to physical validation; no artifact claims factory qualification.

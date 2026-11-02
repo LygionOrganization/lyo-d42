@@ -4,6 +4,8 @@ import argparse
 import hashlib
 import json
 import shutil
+import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +17,7 @@ def main():
     wiki = args.wiki.resolve()
     if not (wiki / "mkdocs.yml").is_file():
         raise SystemExit("Expected an existing MkDocs wiki checkout")
-    release = ROOT / ".pio/releases/0.4.0"
+    release = ROOT / ".pio/releases/1.0.0"
     manifest = json.loads((release / "manifest.json").read_text(encoding="utf-8"))
     for name, entry in manifest["artifacts"].items():
         if Path(name).name != name or hashlib.sha256((release / name).read_bytes()).hexdigest() != entry["sha256"]:
@@ -29,7 +31,8 @@ def main():
         assets.mkdir(exist_ok=True)
         for name in (*manifest["artifacts"], "manifest.json", "SHA256SUMS.txt"):
             shutil.copy2(release / name, assets / name)
-    print("Updated local Lyo-D42 pages and verified downloads; no deployment performed.")
+    subprocess.run([sys.executable, str(ROOT / 'tools/package_product_model.py'), '--wiki', str(wiki)], check=True)
+    print("Updated local Lyo-D42 pages and verified downloads, including model assets; no deployment performed.")
 
 
 if __name__ == "__main__":

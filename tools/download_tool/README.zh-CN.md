@@ -1,51 +1,33 @@
-# RoboCore S3 固件下载工具
+# Lyo-D42 1.0.0 Windows 固件下载工具
 
-[English](README.md) | **简体中文**
+[English](README.md) | 简体中文
 
-本 Windows 工具包适用于 **RoboCore S3 与 Robot Driver with ESP32S3 Lite**，包含仓库现有的 Espressif Flash Download Tool 3.9.9 R2，以及从当前 `robocore_s3` 源码构建的完整固件。使用者无需安装 Python 或 PlatformIO。
+解压即用，无需安装 Python 或 PlatformIO。适用于 ESP32-S3、8 MB Flash 的 Lyo-D42；不是通用 RoboCore 固件工具。工具界面支持中文和英文。
 
-固件包含中英双语网页、总线设备控制、JSON 上位机接口和 IMU 探测。Lite 没有板载 IMU 时仍正常启动；两款板卡的供电规格应分别以各自 Wiki 为准。
+1. 完整解压 ZIP，保持 exe、_internal 和 bin 等文件夹在一起。
+2. 断开底盘动力电源，通过 USB 数据线连接主板。关闭占用串口的终端。
+3. 双击 Start_Download_Tool.bat 或 Lyo-D42-Download-Tool.exe。工具自动校验包内文件，不会自动连接或烧录。
+4. 选择实际设备 COM 端口，默认波特率 115200，连接稳定后可用 460800 / 921600。
+5. 点击“开始烧录”，观察日志，等待成功。连接失败时按住 BOOT、按一下 RESET、再松开 BOOT，选择重新枚举的端口后重试。
+6. 完成后按 RESET（若未自动启动）。默认热点 Robot，密码 12345678，网页 http://192.168.4.1；保留已有 mission 配置时使用其网络设置。
 
-## 烧录步骤
+默认只更新四个镜像，不整片擦除。相同分区布局下保留 boot.mission 和用户任务。应用程序不读取或迁移旧 NVS 设置。选择“恢复出厂状态”会在二次确认后擦除全部 Flash 数据，包括配置和任务；请先导出需要保留的配置。
 
-1. 将 ZIP **完整解压**到本地文件夹，不要直接在压缩包内运行。备份任务与配置，断开执行器和动力电源，再用数据线连接主板 **Type-C UART** 接口。
-2. 双击 `Start_Download_Tool.bat`。启动器会设置正确的工作目录，仅打开工具，不会自动开始烧录。
-3. 选择 **ESP32-S3 / Factory / UART**。选择实际新增的 COM 端口；工具包没有预选任何 COM 端口。
-4. 确认以下三项已勾选。路径相对于解压后的工具目录；若工具显示空路径，请手动选择对应文件：
-
-| 镜像 | 烧录地址 |
+| 镜像 | 地址 |
 | --- | --- |
-| `bin/bootloader.bin` | `0x0` |
-| `bin/partitions.bin` | `0x8000` |
-| `bin/firmware.bin` | `0x10000` |
+| bin/bootloader.bin | 0x0 |
+| bin/partitions.bin | 0x8000 |
+| bin/boot_app0.bin | 0xE000 |
+| bin/firmware.bin | 0x10000 |
 
-5. 保持镜像中的 SPI 设置（启用 DoNotChgBin），目标 Flash 容量为 **8MB**。首次建议选择 **115200** 波特率，连接稳定时可使用 921600。
-6. 点击 **START**，等待工具报告成功后按 RESET 重启。烧录过程中不要拔掉 USB。
-7. 连接热点 **Robot**，密码 **12345678**，浏览器打开 **http://192.168.4.1**。如果保留了旧网络配置，请使用原有热点或地址。主网页默认英文，右上角可切换中文。
+不要将独立 firmware.bin 烧录到 0x0。启动保持停车，不恢复旧动作。完成后先查询状态、架空检查方向和停车，再接入动力测试。
 
-自动下载失败时，按住 BOOT，按下并松开 RESET，再松开 BOOT，然后重试。使用原生 Type-C USB 时需手动进入下载模式并选择新枚举的端口；本工具包优先推荐 Type-C UART。
-
-**ERASE 会删除 Wi-Fi 配置、任务和其他 Flash 数据。** 只有确实需要完整重置且已备份时才使用。普通三镜像更新不会主动执行整片擦除。不要将独立的 `firmware.bin` 写到 `0x0`。
-
-## 版本与校验
-
-`manifest.json` 记录北京时间、源码提交、是否包含本地未提交修改、源码哈希、分区布局、烧录地址和文件 SHA-256。包含本地修改时，不能仅用 Git 提交号标识该构建。
-
-首次运行前，可在解压目录中打开 PowerShell 执行只读校验：
+manifest.json 与 SHA256SUMS.txt 绑定镜像、程序、运行库、源码摘要及烧录地址。校验用于检查文件完整性，不是数字签名。可运行 Verify_Package.ps1，或执行下列只读检查，不连接串口：
 
 ```powershell
-powershell -NoProfile -File .\Verify_Package.ps1
+.\Lyo-D42-Download-Tool.exe --verify --report verify.json
 ```
 
-也可以用 `Get-FileHash -Algorithm SHA256` 对照 `SHA256SUMS.txt`。校验值用于检查包内文件一致性，不是发布者数字签名。下载程序运行后可能保存配置，而校验脚本检查的是初始打包文件。
+软件包已进行离线校验与运行库自检；真实 USB 下载、断电恢复和底盘运行尚未在硬件验收。编译及打包过程中没有烧录任何设备。
 
-三个镜像配套使用。烧录完成后按 RESET，连接主板热点并打开网页，先确认设备状态，再连接和控制执行器。
-
-## 更新与资料
-
-后续更新请整体替换工具包。本包不包含旧的单镜像在线更新脚本、历史设备日志或固件缓存。
-
-- [源码仓库](https://github.com/LygionOrganization/robocore_s3)
-- [RoboCore S3 Wiki](https://wiki.lygion.ai/reference/bus-devices/robocore-s3/)
-- [Lite Wiki](https://wiki.lygion.ai/reference/bus-devices/robot-driver-with-esp32s3-lite/)
-
+源码见配套 Lyo-D42 源码包 tools/download_tool。重建时使用 requirements-build.txt 中的固定依赖版本。licenses 保留项目、esptool、Python 运行时及依赖的原始许可文件；其中 inventory.json 是构建环境清单，部分依赖仅用于构建。

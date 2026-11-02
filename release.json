@@ -1,0 +1,7 @@
+{
+  "product": "Lyo-D42",
+  "version": "1.0.0",
+  "release_status": "final",
+  "hardware_validated": false,
+  "environment": "esp32-s3-devkitc-1-n8r8"
+}

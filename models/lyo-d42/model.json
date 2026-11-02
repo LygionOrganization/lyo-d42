@@ -1,0 +1,46 @@
+{
+  "product": "Lyo-D42",
+  "creator": "Lygion",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "source_file": "lowpoly_lyo-d42.stl",
+  "source_sha256": "58512210a0dc16d5349b9fed19ec85b59761e190485bee7dd3e652c29045d461",
+  "source_unit": "mm",
+  "triangles": 392,
+  "vertices": 198,
+  "source_bounds_mm": [
+    [
+      -98.80000305175781,
+      98.80000305175781
+    ],
+    [
+      -54.196754455566406,
+      143.4032440185547
+    ],
+    [
+      -34.90266799926758,
+      51.59733200073242
+    ]
+  ],
+  "robot_size_m": [
+    0.1975999984741211,
+    0.19760000610351564,
+    0.0865
+  ],
+  "source_to_robot_mm": {
+    "x": "-source_y + 44.603244781",
+    "y": "source_x - 0.000000000",
+    "z": "source_z - (-34.902667999)"
+  },
+  "frame": "right-handed: X forward, Y left, Z up",
+  "origin": "bounding-box XY centre projected to lowest mesh Z; not a measured wheel-axle/IMU origin",
+  "modifications": [
+    "rigid coordinate transform and millimetre-to-metre conversion",
+    "approximate silver/black/lamp materials based on reference photo"
+  ],
+  "limitations": [
+    "single rigid visual mesh; no wheel joints",
+    "box collision approximation; no mass or inertia supplied",
+    "source front inferred as -Y from Front reference; physical alignment unverified"
+  ]
+}

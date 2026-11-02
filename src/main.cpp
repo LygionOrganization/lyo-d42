@@ -5,7 +5,6 @@
 #include <ArduinoJson.h>
 #include <Wire.h>
 #include <esp_system.h>
-#include <nvs_flash.h>
 #include "sbus.h"
 #include "USB.h"
 #include "USBCDC.h"
@@ -24,6 +23,7 @@
 #include "Wireless.h"
 #include "BusDevices.h"
 #include "MissionStorage.h"
+#include "BootSettings.h"
 #include "SyncCommandValidation.h"
 #ifdef DEV_TYPE_LINKARM_LT
 #include "Arm_page.h"
@@ -34,6 +34,7 @@
 DualSlot commandSlots;
 portMUX_TYPE commandMux=portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> ingressReady{false};
+thread_local bool replayingBoot=false;
 thread_local uint32_t commandReceived=0;
 thread_local bool commandTimestampValid=false;
 JsonDocument jsonFeedback;
@@ -49,6 +50,66 @@ FilesCtrl filesCtrl;
 ScreenCtrl screenCtrl;
 Wireless wireless;
 BusDevices busDevices;
+std::mutex bootSettingsMutex;
+bool saveBootSetting(const String& line) {
+  std::lock_guard<std::mutex> lock(bootSettingsMutex);
+  return filesCtrl.checkReplaceStep("boot",line);
+}
+bool saveBootDocument(const JsonDocument& config) {
+  if(replayingBoot)return true;
+  String line;serializeJson(config,line);return saveBootSetting(line);
+}
+bool bootRestoreOk=false,bootWifiApplied=false;
+bool applyWifiSettings(const JsonDocument& in,JsonDocument& out,bool persist) {
+  out["T"]=400;
+  const int mode=in["mode"]|-1;
+  String ap=in["ap_ssid"]|"",pass=in["ap_password"]|"";
+  String ssid=in["sta_ssid"]|"",password=in["sta_password"]|"";
+  const int channel=in["channel"]|1;
+  if(!in["mode"].is<int>() || (mode!=0&&mode!=1) ||
+     (mode==1&&(ap.length()<1||ap.length()>32||pass.length()<8||pass.length()>63||ssid.length()>32||password.length()>63||channel<1||channel>13))) {
+    out["ok"]=false;out["error"]="invalid_wifi_settings";return false;
+  }
+  JsonDocument config;config["T"]=400;config["mode"]=mode;config["ap_ssid"]=ap;config["ap_password"]=pass;
+  config["channel"]=channel;config["sta_ssid"]=ssid;config["sta_password"]=password;
+  if(persist && !saveBootDocument(config)){out["ok"]=false;out["error"]="wifi_config_save_failed_settings_unchanged";return false;}
+  if(persist)out["saved"]=true;
+  const bool applied=wireless.setWifiMode(mode,ap,pass,channel,ssid,password);
+  out["ok"]=mode==0||applied;
+  if(mode==1&&!applied)out["error"]="ap_start_failed";
+  out["sta_state"]=wireless.getSTAState();out["sta_ip"]=wireless.getSTAIP();
+  return out["ok"].as<bool>();
+}
+bool applyMessageOutputs(const JsonDocument& in,JsonDocument& out,bool persist) {
+  out["T"]=604;
+  JsonDocument config;config["T"]=604;
+  for(const char* key:{"echo","uart","usb"}) {
+    if(!in[key].is<bool>()&&(!in[key].is<int>()||in[key].as<int>()<0||in[key].as<int>()>1)) {
+      out["ok"]=false;out["error"]="message_outputs_must_be_0_or_1";return false;
+    }
+    config[key]=in[key].as<int>();
+  }
+  if(persist&&!saveBootDocument(config)){out["ok"]=false;out["error"]="boot_save_failed_settings_unchanged";return false;}
+  echoMsgFlag=config["echo"];uartMsgFlag=config["uart"];usbMsgFlag=config["usb"];
+  out["ok"]=true;if(persist)out["saved"]=true;return true;
+}
+void exportBootSettings(const JsonDocument& in,JsonDocument& out) {
+  std::lock_guard<std::mutex> lock(bootSettingsMutex);
+  out["T"]=421;out["ok"]=false;
+  int offset=in["offset"]|0;
+  if(offset<0) {out["error"]="invalid_offset";return;}
+  MissionStorage storage;std::string data;
+  if(!storage.read("/boot.mission",data)){out["error"]="boot_read_failed";return;}
+  auto settings=out["settings"].to<JsonArray>();int index=0,count=0;
+  auto lines=MissionApi::lines(data);
+  for(size_t i=1;i<lines.size();++i) {
+    JsonDocument d;if(deserializeJson(d,lines[i])||!BootSettings::portable(d["T"]|-1))continue;
+    if(index++<offset)continue;
+    if(count++==6){out["next"]=offset+6;break;}
+    d.remove("rid");d.remove("reliable");settings.add(d.as<JsonObjectConst>());
+  }
+  out["ok"]=true;
+}
 SemaphoreHandle_t resultMutex;
 String latestResult = "{}";
 
@@ -127,6 +188,32 @@ void getMsgStatus() {
   serializeJson(jsonFeedback, outputString);
   msg(outputString);
 }
+
+bool restoreBootSettings() {
+  MissionStorage storage;std::string data;
+  if(!storage.read(BootSettings::path,data))return false;
+  bool valid=false,wifiApplied=false;auto plan=BootSettings::restorePlan(data,valid);
+  replayingBoot=true;
+  for(const auto& line:plan) {
+    JsonDocument in,out;deserializeJson(in,line);int t=in["T"];
+    bool ok=false;
+    if(t==400){ok=applyWifiSettings(in,out,false);wifiApplied=ok;}
+    else if(t==809){chassis.handle(in,out,millis());ok=out["ok"]==true;}
+    else if(t==604)ok=applyMessageOutputs(in,out,false);
+    else if(t==410){wireless.espnowInit(in["longrange"]|false);ok=true;}
+    else ok=wireless.command(in,out);
+    if(!ok){valid=false;msg("boot setting restore failed: T"+String(t));}
+  }
+  replayingBoot=false;
+  if(!valid) {
+    JsonDocument off,out;off["T"]=416;off["enable"]=false;
+    wireless.command(off,out); // Corrupt/incomplete startup settings never enable remote control.
+  }
+  bootWifiApplied=wifiApplied;
+  return valid&&wifiApplied;
+}
+
+void espNowReceiveNotice(bool flash) { if(flash) chassis.receiveNotice(); }
 
 void buttonBuzzer() {} // GPIO21 belongs exclusively to the Lyo-D42 spotlight.
 
@@ -220,6 +307,16 @@ void setupHttpRoutes() {
   DefaultHeaders::Instance().addHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
 
   // device info：GET /api/info
+  server.on("/api/boot-config", HTTP_GET, [](AsyncWebServerRequest *req) {
+    JsonDocument in,out;in["T"]=421;
+    if(req->hasParam("offset"))in["offset"]=atoi(req->getParam("offset")->value().c_str());
+    exportBootSettings(in,out);String body;serializeJson(out,body);req->send(200,"application/json",body);
+  });
+  server.on("/api/espnow", HTTP_GET, [](AsyncWebServerRequest *req) {
+    JsonDocument in,out;in["T"]=420;
+    if(req->hasParam("after"))in["after"]=strtoul(req->getParam("after")->value().c_str(),nullptr,10);
+    wireless.command(in,out);String body;serializeJson(out,body);req->send(200,"application/json",body);
+  });
   server.on("/api/info", HTTP_GET, [](AsyncWebServerRequest *req){
     JsonDocument jsonFeedback;
     String outputString;
@@ -231,8 +328,10 @@ void setupHttpRoutes() {
     jsonFeedback["min_free_heap"] = ESP.getMinFreeHeap();
     jsonFeedback["reset_reason"] = int(esp_reset_reason());
     jsonFeedback["sdk"]    = ESP.getSdkVersion();
-    jsonFeedback["fw_ver"] = "lyo-d42-0.4.0";
+    jsonFeedback["fw_ver"] = "lyo-d42-1.0.0";
     jsonFeedback["product"] = "Lyo-D42";
+    jsonFeedback["filesystem_ready"]=filesCtrl.ready();
+    jsonFeedback["boot_restore_ok"]=bootRestoreOk;
     jsonFeedback["imu_present"] = busDevices.imuPresent();
     jsonFeedback["oled_present"] = screenCtrl.present();
     jsonFeedback["mission_running"] = missionRunning.load();
@@ -358,6 +457,7 @@ void setup() {
   jointsCtrl.init(BUS_SERVO_BAUD_RATE);
   busDevices.begin(Serial1);
   chassis.begin();
+  chassis.setSettingsPersistence(saveBootDocument);
 
 #ifdef USE_UI_CTRL
   screenCtrl.init();
@@ -370,21 +470,22 @@ void setup() {
 
 #ifdef USE_FILE_SYSTEM
   filesCtrl.init();
-  if(!filesCtrl.checkMission("boot")) {
-    filesCtrl.createMission("boot", "this is the boot mission.");
-    filesCtrl.appendStep("boot", "{\"T\":400,\"mode\":1,\"ap_ssid\":\"Robot\",\"ap_password\":\"12345678\",\"channel\":1,\"sta_ssid\":\"\",\"sta_password\":\"\"}");
-    msg("creat New mission: boot");
-  } else {
-    msg("boot mission already exists.");
-    if (filesCtrl.checkStepByType("boot", CMD_SET_WIFI_MODE)) {
-      msg("Already set wifi mode.");
-    } else {
-      filesCtrl.appendStep("boot", "{\"T\":400,\"mode\":1,\"ap_ssid\":\"Robot\",\"ap_password\":\"12345678\",\"channel\":1,\"sta_ssid\":\"\",\"sta_password\":\"\"}");
-      msg("Haven't set wifi mode yet. Appending to boot mission.");
-    }
+  if(filesCtrl.ready()) {
+    JsonDocument state,config;chassis.snapshot(state);config["T"]=809;
+    for(const char* key:{"can_id","max_speed","min_duty","timeout_ms","current"})config[key]=state[key];
+    std::string chassisDefault;serializeJson(config,chassisDefault);
+    MissionStorage storage;
+    const bool initialized=BootSettings::defaults(storage,{
+      R"({"T":400,"mode":1,"ap_ssid":"Robot","ap_password":"12345678","channel":1,"sta_ssid":"","sta_password":""})",
+      R"({"T":411,"mode":1})",R"({"T":416,"enable":false,"allow_all":false,"macs":[]})",
+      R"({"T":417,"enable":false})",R"({"T":418,"enable":false})",chassisDefault});
+    bootRestoreOk=restoreBootSettings()&&initialized;
   }
-  runMission("boot", 0, 1);
-  delay(200);
+  if(!bootRestoreOk) {
+    if(!bootWifiApplied)wireless.setWifiMode(1,"Robot","12345678",1,"","");
+    msg("Startup settings unavailable or incomplete; inspect boot.mission. Remote JSON control disabled.");
+    JsonDocument off,out;off["T"]=416;off["enable"]=false;wireless.command(off,out);
+  }
   msg("File system initialized.");
 #else
   msg("File system NOT initialized.");
@@ -395,6 +496,8 @@ void setup() {
   // wireless.espnowInit(true); // longRange Mode
 #ifndef ESP_NOW_SYNC
   wireless.setJsonCommandCallback(addJsonCmd2Queue);
+  wireless.setEventCallback(publishResult);
+  xTaskCreate([](void*) { for(;;) { wireless.poll(); vTaskDelay(pdMS_TO_TICKS(10)); } }, "espnow-events", 6144, nullptr, 1, nullptr);
 #else
   wireless.setRelativeStepsCtrlCallback(relativeStepsCtrl);
 #endif
@@ -453,15 +556,15 @@ void setup() {
     String line_1 = "STA:" + wireless.getSTAIP();
     String line_2 = "MAC:" + wireless.getMac();
     String line_3;
-    if (espnowMode == 0) {
+    if (wireless.getEspNowMode() == 0) {
       jointsCtrl.allLedCtrl(40, 0, 0, 0);
       line_3 = "ESP-NOW <OFF>";
-    } else if (espnowMode == 1) {
+    } else if (wireless.getEspNowMode() == 1) {
       jointsCtrl.allLedCtrl(40, 64, 0, 255);
-      line_3 = "ESP-NOW <ON> KnownMAC";
-    } else if (espnowMode == 2) {
+      line_3 = "ESP-NOW <ON>";
+    } else if (wireless.getEspNowMode() == 2) {
       jointsCtrl.allLedCtrl(40, 64, 0, 255);
-      line_3 = "ESP-NOW <ON> BRD MAC";
+      line_3 = "ESP-NOW <ON>";
     }
     String line_4;
     if (jointsCtrl.espnowLeader) {
@@ -661,6 +764,10 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
   int* jointFeedback=nullptr;
   const int idType = jsonCmdInput["T"] | -1;
   lastControlActivity.store(millis());
+  if(idType==421) {
+    JsonDocument out;exportBootSettings(jsonCmdInput,out);if(jsonCmdInput["rid"].is<uint32_t>())out["rid"]=jsonCmdInput["rid"];
+    publishResult(out);return;
+  }
   if(idType==800) breakLoop();
   JsonDocument chassisResult;
   if(chassis.handle(jsonCmdInput,chassisResult,commandTimestampValid?commandReceived:millis())) {
@@ -697,7 +804,7 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
     if(jsonCmdInput["rid"].is<uint32_t>()) chassisResult["rid"]=jsonCmdInput["rid"];
     publishResult(chassisResult);return;
   }
-  if(idType==600||idType==601||idType==602) {
+  if(idType==600||idType==602) {
     JsonDocument stop,result;stop["T"]=800;chassis.handle(stop,result,millis());
   }
   if (idType == 13 || idType == 23 || idType == 33) {
@@ -1348,27 +1455,9 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
     filesCtrl.flash();
     break;
 
-  case CMD_SET_WIFI_MODE: {
-    const int mode = jsonCmdInput["mode"] | -1;
-    String ap = jsonCmdInput["ap_ssid"] | "", pass = jsonCmdInput["ap_password"] | "";
-    String ssid = jsonCmdInput["sta_ssid"] | "", password = jsonCmdInput["sta_password"] | "";
-    int channel = jsonCmdInput["channel"] | 1;
-    if ((mode != 0 && mode != 1) || (mode == 1 && (ap.length() < 1 || ap.length() > 32 || pass.length() < 8 || pass.length() > 63 || ssid.length() > 32 || password.length() > 63 || channel < 1 || channel > 13))) {
-      jsonFeedback["ok"] = false; jsonFeedback["error"] = "invalid_wifi_settings"; break;
-    }
-    // Save the user's configuration independently of router availability.
-    JsonDocument saved; saved.set(jsonCmdInput); saved.remove("rid");
-    String config; serializeJson(saved, config);
-    if (!filesCtrl.checkReplaceStep("boot", config)) {
-      jsonFeedback["ok"] = false; jsonFeedback["error"] = "wifi_config_save_failed"; break;
-    }
-    bool applied = wireless.setWifiMode(mode, ap, pass, channel, ssid, password);
-    jsonFeedback["ok"] = mode == 0 || applied;
-    if (mode == 1 && !applied) jsonFeedback["error"] = "ap_start_failed";
-    jsonFeedback["sta_state"] = wireless.getSTAState();
-    jsonFeedback["sta_ip"] = wireless.getSTAIP();
+  case CMD_SET_WIFI_MODE:
+    applyWifiSettings(jsonCmdInput,jsonFeedback,!replayingBoot);
     break;
-  }
   case CMD_WIFI_INFO:
                         outputString = filesCtrl.findCmdByType("boot", CMD_SET_WIFI_MODE);
                         deserializeJson(jsonFeedback, outputString);
@@ -1394,24 +1483,20 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
                         wireless.espnowInit(jsonCmdInput["longrange"]);
                         break;
   case CMD_SET_ESP_NOW_MODE:
-                        wireless.setEspNowMode(jsonCmdInput["mode"]);
-                        break;
+  case CMD_ADD_MAC:
+  case 416: case 417: case 418: case 419: case 420: case CMD_DELETE_MAC: {
+    wireless.command(jsonCmdInput,jsonFeedback,replayingBoot?nullptr:saveBootDocument);
+    jsonFeedback.remove("config");
+    break;
+  }
   case CMD_GET_MAC:
                         outputString = wireless.getMac();
                         jsonFeedback["mac"] = outputString;
                         msg(outputString);
                         break;
   case CMD_ESP_NOW_SEND:
-                        wireless.sendEspNow(jsonCmdInput["mac"], jsonCmdInput["data"]);
+                        jsonFeedback["ok"]=wireless.sendEspNow(jsonCmdInput["mac"], jsonCmdInput["data"]);
                         break;
-  case CMD_ADD_MAC:
-                        wireless.addMacToPeerString(jsonCmdInput["mac"]);
-                        break;
-  case CMD_FAKE_MAC:    wireless.fakeMac = jsonCmdInput["fake"];
-                        break;
-  
-
-
   case CMD_CAN_SEND:
                         jsonFeedback["ok"]=sendJsonAsCAN(jsonCmdInput);
                         if(!jsonFeedback["ok"].as<bool>()) jsonFeedback["error"]="invalid CAN frame or TX queue unavailable";
@@ -1421,11 +1506,6 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
 
   case CMD_ESP32_REBOOT:
                         ESP.restart();
-                        break;
-  case CMD_CLEAR_NVS:
-                        nvs_flash_erase();
-                        delay(1000);
-                        nvs_flash_init();
                         break;
   case CMD_RESET:
                         filesCtrl.flash();
@@ -1437,10 +1517,8 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
                         getMsgStatus();
                         break;
   case CMD_SET_MSG_OUTPUT:
-                        echoMsgFlag = jsonCmdInput["echo"];
-                        uartMsgFlag = jsonCmdInput["uart"];
-                        usbMsgFlag  = jsonCmdInput["usb"];
-                        break;
+    applyMessageOutputs(jsonCmdInput,jsonFeedback,!replayingBoot);
+    break;
   case CMD_SERIAL_FORWARDING:
                         if (jsonCmdInput["sf"] == 1){
                           serialForwarding = true;
@@ -1473,6 +1551,7 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
     jsonFeedback["error"] = "unsupported_command";
     break;
   }
+  if (!replayingBoot && idType>=411 && idType<=420 && !jsonCmdInput["rid"].is<uint32_t>()) publishResult(jsonFeedback);
   if (jsonCmdInput["rid"].is<uint32_t>()) {
     // Shared HTTP/WS results must not expose Wi-Fi credentials.
     jsonFeedback.remove("ap_password");

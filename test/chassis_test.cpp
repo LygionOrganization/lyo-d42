@@ -11,19 +11,18 @@
 #include "../src/LyoD42.cpp"
 bool command(LyoD42& c,const char* text,uint32_t at=testClock){JsonDocument in,out;assert(!deserializeJson(in,text));assert(c.handle(in,out,at));return out["ok"].as<bool>();}
 void poll(LyoD42& c,int ms=110){testClock+=ms;c.tick();}
+static bool persistenceAccepted=false;
+static int persistenceCalls=0;
+static JsonDocument persistedConfig;
+static bool persistConfig(const JsonDocument& candidate){++persistenceCalls;persistedConfig.set(candidate);return persistenceAccepted;}
 int main(){
  assert(std::abs(lyo_d42::stepsPerMeter-76495.311)<1);
  assert(lyo_d42::speedRegister(lyo_d42::rpmToMps(60))==332);
  assert(lyo_d42::lightDuty(0,.7)==0&&lyo_d42::lightDuty(.0001,.7)>=716&&lyo_d42::lightDuty(1,.7)==1023);
  double l=.2,r=.1;lyo_d42::limit(l,r,.1);assert(l==.1&&r==.05);
- prefsTest::opened.clear();
- prefsTest::currentMissing=true;
- LyoD42 legacy;legacy.begin();
- assert(prefsTest::opened.size()==2 && prefsTest::opened[0]=="lyo-d42" && prefsTest::opened[1]=="lylumo");
- assert(legacy.save() && prefsTest::opened.back()=="lyo-d42");
- prefsTest::currentMissing=false;prefsTest::opened.clear();
- LyoD42 c;c.begin();
- assert(prefsTest::opened.size()==1 && prefsTest::opened[0]=="lyo-d42");assert(c.ready_&&!c.enabled_&&duty==0);
+ LyoD42 c;c.begin();assert(c.ready_&&!c.enabled_&&duty==0);
+ assert(c.minDuty_==0.10);
+ assert(!command(c,"{\"T\":809,\"timeout_ms\":5000}"));assert(c.timeout_==3000);
  JsonDocument telemetry;c.snapshot(telemetry);assert(telemetry["wheels"][0]["temperature_c"]==36 && telemetry["wheels"][1]["temperature_c"]==37);
  assert(command(c,"{\"T\":804,\"v\":0.1,\"w\":0}"));
  command(c,"{\"T\":800}");
@@ -51,7 +50,9 @@ int main(){
  assert(command(c,"{\"T\":801,\"enable\":true}"));fake::status[0]=4;poll(c);assert(!c.enabled_);fake::status[0]=16;
  assert(command(c,"{\"T\":801,\"enable\":true}"));fake::failId=2;poll(c);assert(!c.enabled_);fake::failId=0;
  testClock=0xfffffff0U;assert(command(c,"{\"T\":801,\"enable\":true}"));poll(c,3000);assert(!c.enabled_);
- assert(command(c,"{\"T\":807,\"brightness\":0.001}"));assert(duty>=409);
+ assert(command(c,"{\"T\":807,\"brightness\":0.001}"));assert(duty==103);
+ assert(command(c,"{\"T\":807,\"brightness\":1}"));assert(duty==1023);
+ assert(command(c,"{\"T\":807,\"brightness\":0}"));assert(duty==0);
  assert(!command(c,"{\"T\":807,\"brightness\":1.1}"));
  LyoD42 bad;fake::phase=16;bad.begin();assert(bad.ready_&&fake::phase==16);
  assert(bad.errorId_==0);
@@ -70,7 +71,7 @@ int main(){
    assert(late.ready_&&late.errorId_==0&&fake::speed[0]==0&&fake::speed[1]==0);
    command(late,"{\"T\":800}");
  }
- fake::multiplier=0; LyoD42 config; config.begin();
+ fake::multiplier=0; LyoD42 config; config.begin();config.setSettingsPersistence([](const JsonDocument&){return true;});
  assert(!command(config,"{\"T\":801,\"enable\":true}"));
  assert(std::string(config.motorError_)=="acceleration_multiplier_zero");fake::multiplier=1;
  fake::status[1]=4;assert(!command(config,"{\"T\":801,\"enable\":true}"));
@@ -142,5 +143,20 @@ int main(){
 
  assert(lyo_d42::speedMps(lyo_d42::speedRegister(1))<=0.32);
  assert(!command(ramp,"{\"T\":809,\"max_speed\":0.321}"));
+ LyoD42 settings;settings.begin();settings.setSettingsPersistence(persistConfig);
+ assert(!command(settings,"{\"T\":809,\"can_id\":7,\"timeout_ms\":5500}"));
+ assert(settings.canId()==1&&settings.timeout_==3000);assert(persistenceCalls==1);
+ persistenceAccepted=true;
+ assert(command(settings,"{\"T\":809,\"can_id\":7,\"timeout_ms\":5500}"));
+ assert(settings.canId()==7&&settings.timeout_==5500&&persistenceCalls==2);
+ assert(persistedConfig["max_speed"]==settings.maxSpeed_&&persistedConfig["current"]==settings.current_);
+ assert(persistedConfig["min_duty"]==0.10);
+ assert(command(settings,"{\"T\":809,\"min_duty\":0.25}"));
+ assert(persistedConfig["min_duty"]==0.25&&settings.minDuty_==0.25);
+ assert(command(settings,"{\"T\":807,\"brightness\":0.0001}"));assert(duty==256);
+ assert(!settings.enabled_);
+ LyoD42 notice;notice.begin();assert(command(notice,"{\"T\":807,\"brightness\":0.25}"));
+ const int baseDuty=duty;notice.receiveNotice();poll(notice,10);assert(duty!=baseDuty);poll(notice,100);assert(duty==baseDuty);
+ assert(!notice.enabled_); // Notification never enables motors or changes heartbeat.
  std::cout<<"PASS production chassis: units/direction, limits, input validation, disabled startup, watchdog/wrap, stop dedup, segmented position, rotation, faults, missing motor, LED\n";
 }

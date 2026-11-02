@@ -47,7 +47,7 @@ RoboCore S3 GPIO：Serial1 RX=5 / TX=4，I²C SDA=6 / SCL=7，CAN TX=14 / RX=13�
 
 完整出厂固件使用 `T=700…740` 等指令，不要把单元例程的 `T=1/2` 当作出厂 API。完整 API 见 [RoboCore 接口](../docs/ROBOCORE_API.md)。
 
-ESP-NOW 例程需两块板同信道，修改 `peerMac` 为对端 STA MAC。发送帧为 250 字节、末尾补零，与本仓库完整固件的 JSON 帧一致；若对接完整固件，还需在完整固件配置相应接收模式/可信 MAC（T=411、414），并保持 Wi-Fi 信道一致。
+ESP-NOW 例程需两块板同信道，修改 `peerMac` 为对端 STA MAC。发送帧为 250 字节、末尾补零，与本仓库完整固件的 JSON 帧一致；若对接完整固件，Lyo-D42 还需开启接收（T411）、添加对端（T414），并显式用 T416 开启 JSON 控制和授权发送端；默认只显示消息而不执行指令，并保持 Wi-Fi 信道一致。
 
 ## 步进驱动说明
 

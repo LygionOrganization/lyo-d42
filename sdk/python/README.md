@@ -1,4 +1,4 @@
-# Lyo-D42 Python SDK 0.4.0
+# Lyo-D42 Python SDK 1.0.0
 
 Python 3.10+. Install locally (no package registry release is implied):
 
@@ -28,6 +28,6 @@ Wheel speed is limited to 0.32 m/s, acceleration to 0.01–5 m/s². CAN accelera
 
 There is no background heartbeat. Call motion/heartbeat at a period shorter than the configured firmware timeout (default 3 s; examples use 100 ms). Position moves and soft stopping also require heartbeat. `drive_for` ends with a hard stop, not a soft stop. For a soft stop, send `twist(0,0,accel,True)` and continue heartbeat until stopped. `stop` confirms transmission, not mechanical stopping. `close` closes the transport and does not stop another controller's motion. Only one controller should own a chassis.
 
-Serial/WS requests match rid. HTTP 202 means queued and the SDK polls the shared result slot. CAN state is assembled from ACK plus three feedback frames; it has less detail than JSON (no tilt, temperatures, config or state name). Firmware 0.4.0 is required for the current-feedback frame. Error/timeout raises; no automatic retry. Current feedback is raw, with a validity flag, not calibrated amperes.
+Serial/WS requests match rid. HTTP 202 means queued and the SDK polls the shared result slot. CAN state is assembled from ACK plus three feedback frames; it has less detail than JSON (no tilt, temperatures, config or state name). Firmware 1.0.0 is required for the current-feedback frame. Error/timeout raises; no automatic retry. Current feedback is raw, with a validity flag, not calibrated amperes.
 
 Tests: `python -m unittest discover -s sdk/python/tests -v` with `PYTHONPATH=sdk/python`.

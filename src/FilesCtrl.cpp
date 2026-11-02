@@ -1,6 +1,8 @@
 #include "UsbOutput.h"
 #include "FilesCtrl.h"
-#include <nvs_flash.h>
+#include "BootSettings.h"
+#include "MissionStorage.h"
+#include <esp_partition.h>
 #include <esp_system.h>
 #include "FS.h"
 #include <LittleFS.h>
@@ -8,48 +10,34 @@
 
 JsonDocument cmdJson;
 
-void FilesCtrl::init() {
-    if (!flashStatus) {
-        if (nvs_flash_init() == ESP_OK) {
-            usbOutput.println("nvs_flash_init() success");
-            Serial0.println("nvs_flash_init() success");
-        } else {
-            usbOutput.println("nvs_flash_init() failed");
-            Serial0.println("nvs_flash_init() failed");
-        }
-        if (LittleFS.begin()) {
-            usbOutput.println("LittleFS.begin() success");
-            Serial0.println("LittleFS.begin() success");
-        } else {
-            usbOutput.println("LittleFS.begin() failed");
-            Serial0.println("LittleFS.begin() failed");
-            usbOutput.println("LittleFS.begin() failed. Formatting...");
-            Serial0.println("LittleFS.begin() failed. Formatting...");
-            if (LittleFS.format()) {
-                usbOutput.println("Flash formatted successfully.");
-                Serial0.println("Flash formatted successfully.");
-                if (LittleFS.begin()) {
-                  usbOutput.println("LittleFS initialized successfully after formatting.");
-                  Serial0.println("LittleFS initialized successfully after formatting.");
-                } else {
-                  usbOutput.println("LittleFS initialization failed after formatting.");
-                  Serial0.println("LittleFS initialization failed after formatting.");
-                }
-            } else {
-                usbOutput.println("Flash formatting failed.");
-                Serial0.println("Flash formatting failed.");
-            }
-        }
-        flashStatus = true;
+namespace {
+bool erasedFilesystemPartition() {
+    const esp_partition_t* partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,"spiffs");
+    if(!partition)return false;
+    uint8_t bytes[1024];
+    for(size_t offset=0;offset<partition->size;offset+=sizeof(bytes)) {
+        size_t count=std::min(sizeof(bytes),size_t(partition->size-offset));
+        if(esp_partition_read(partition,offset,bytes,count)!=ESP_OK)return false;
+        for(size_t i=0;i<count;++i)if(bytes[i]!=0xFF)return false;
+        delay(1);
     }
+    return true;
 }
-
+}
+void FilesCtrl::init() {
+    if(flashStatus)return;
+    flashStatus=LittleFS.begin(false);
+    // Only an entirely erased partition is eligible for automatic first-use format.
+    // A mount error on previously used flash must preserve all user files.
+    if(!flashStatus && erasedFilesystemPartition())
+        flashStatus=LittleFS.format()&&LittleFS.begin(false);
+    usbOutput.println(flashStatus?"LittleFS ready":"LittleFS mount failed; existing data preserved");
+}
 void FilesCtrl::flash() {
-    if (flashStatus) {
-        LittleFS.format();
-        usbOutput.println("=== LittleFS formatted ===");
-        Serial0.println("=== LittleFS formatted ===");
-    }
+    // Formatting is allowed only through the explicit user command.
+    LittleFS.end();
+    flashStatus=LittleFS.format()&&LittleFS.begin(false);
+    usbOutput.println(flashStatus?"LittleFS explicitly formatted":"LittleFS format failed");
 }
 
 void FilesCtrl::scan() {
@@ -365,83 +353,9 @@ bool FilesCtrl::checkStepByType(String missionName, int cmdType) {
 }
 
 bool FilesCtrl::checkReplaceStep(String missionName, String jsonCmd) {
-    if (!LittleFS.exists("/" + missionName + ".mission")) {
-        usbOutput.println("file not found.");
-        Serial0.println("file not found.");
-        return false;
-    }
-
-    cmdJson.clear();
-    DeserializationError err = deserializeJson(cmdJson, jsonCmd);
-    if (err != DeserializationError::Ok) {
-        usbOutput.println("[deserializeJson err]");
-        Serial0.println("[deserializeJson err]");
-        return false;
-    }
-
-    if (!cmdJson["T"].is<int>()) {
-        usbOutput.println("Invalid jsonCmd: missing 'T' field.");
-        Serial0.println("Invalid jsonCmd: missing 'T' field.");
-        return false;
-    }
-    int targetT = cmdJson["T"].as<int>();
-
-    File file = LittleFS.open("/" + missionName + ".mission", "r");
-    if (!file) {
-        usbOutput.println("Error opening file for reading.");
-        Serial0.println("Error opening file for reading.");
-        return false;
-    }
-
-    String _content = "";
-    String line;
-    bool replaced = false;
-    _content += file.readStringUntil('\n') + "\n";
-
-    // Read and process each line
-    while (file.available()) {
-        line = file.readStringUntil('\n');
-        cmdJson.clear();
-        DeserializationError lineErr = deserializeJson(cmdJson, line);
-
-        if (lineErr == DeserializationError::Ok && cmdJson["T"].as<int>() == targetT) {
-            replaced = true; // Mark as replaced for each matching line
-        } else {
-            _content += line + "\n"; // Keep the line if not matching
-            usbOutput.print("read: ");
-            usbOutput.println(cmdJson["T"].as<int>());
-            usbOutput.print("target: ");
-            usbOutput.println(targetT);
-            Serial0.print("read: ");
-            Serial0.println(cmdJson["T"].as<int>());
-            Serial0.print("target: ");
-            Serial0.println(targetT);
-        }
-    }
-    file.close();
-
-    // Write the updated content back to the file
-    file = LittleFS.open("/" + missionName + ".mission", "w");
-    if (!file) {
-        usbOutput.println("Error opening file for writing.");
-        Serial0.println("Error opening file for writing.");
-        return false;
-    }
-    file.print(_content);
-    file.close();
-
-    // Append the new jsonCmd if replacement occurred
-    if (replaced) {
-        appendStep(missionName, jsonCmd);
-        usbOutput.println("Step replaced successfully.");
-        Serial0.println("Step replaced successfully.");
-        return true;
-    } else {
-        appendStep(missionName, jsonCmd);
-        usbOutput.println("No matching step found to replace. Appended instead.");
-        Serial0.println("No matching step found to replace. Appended instead.");
-        return true;
-    }
+    if(!flashStatus)return false;
+    MissionStorage storage;
+    return BootSettings::save(storage,("/"+missionName+".mission").c_str(),jsonCmd.c_str());
 }
 
 String FilesCtrl::findCmdByType(String missionName, int cmdType) {

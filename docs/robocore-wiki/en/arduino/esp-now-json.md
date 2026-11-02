@@ -93,3 +93,6 @@ void loop() {
   delay(1);
 }
 ```
+
+
+When using this repository’s Lyo-D42 firmware, reception defaults to messages only. JSON execution also requires explicit T416 enable and sender MAC authorization. Adding a T414 peer does not grant control. See the ESP-NOW extension in the Lyo-D42 API.

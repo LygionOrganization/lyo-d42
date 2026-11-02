@@ -2,6 +2,7 @@
 #include <cmath>
 #include <iostream>
 #include "BusDevices.h"
+#include "ImuTilt.h"
 #include "UsbOutput.h"
 
 int main() {
@@ -34,6 +35,7 @@ int main() {
   assert(output["gyro_dps"][1].as<float>()==-10.0f);
   assert(output["gyro_dps"][2].as<float>()==2.0f);
   assert(output["sample_count"]==1);
+  assert(output["yaw"].isNull() && output["heading"].isNull() && output["quaternion"].isNull());
   Wire.sampleCount=2; Wire.ax=-4096;
   assert(run("{\"T\":740}")); assert(output["accel_g"][0].as<float>()==-1.0f);
   started=millis(); assert(!run("{\"T\":740}"));
@@ -93,8 +95,16 @@ int main() {
   assert(std::abs(snapshot["tilt"]["roll"].as<double>())<0.001);
   assert(std::abs(snapshot["tilt"]["pitch"].as<double>())<0.001);
   assert(snapshot["tilt"]["yaw"].isNull());
-  Wire.ax=2048;Wire.ay=-3547;++Wire.sampleCount;sampler.pollImu();snapshot.clear();sampler.chassisTilt(snapshot);
-  assert(std::abs(snapshot["tilt"]["roll"].as<double>()-30)<0.1);
+  Wire.ax=0;Wire.ay=-3547;Wire.az=2048;++Wire.sampleCount;sampler.pollImu();snapshot.clear();sampler.chassisTilt(snapshot);
+  assert(std::abs(snapshot["tilt"]["pitch"].as<double>()-30)<0.1);
+  assert(std::abs(snapshot["tilt"]["roll"].as<double>())<0.001);
+  auto axis=imu_tilt::fromPreviousAxes({1,2,3});assert(axis.x==2&&axis.y==1&&axis.z==-3);
+  auto roll=imu_tilt::fromAcceleration(-0.5,-std::sqrt(.75),0);assert(roll.valid&&std::abs(roll.roll-30)<0.001&&std::abs(roll.pitch)<0.001);
+  constexpr double radians=0.017453292519943295;
+  auto level=imu_tilt::fromAcceleration(std::sin(3*radians),std::cos(3*radians)*std::cos(179*radians),-std::cos(3*radians)*std::sin(179*radians));
+  assert(std::abs(level.roll+3)<0.01&&std::abs(level.pitch+1)<0.01);
+  assert(!imu_tilt::fromAcceleration(0,0,0).valid);
+  assert(!imu_tilt::fromAcceleration(NAN,0,1).valid);
   delay(101);snapshot.clear();sampler.chassisTilt(snapshot);assert(snapshot["tilt"]["valid"]==false);
   devices[1].present=true;devices[5].present=true;
   assert(run("{\"T\":700}")); assert(output["ids"].size()==2);

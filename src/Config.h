@@ -451,19 +451,19 @@ static int timeOffset = 50;
 
 // {"T":410,"longrange":0}
 #define CMD_INIT_ESP_NOW 410
-// 0 -> no esp-now receive[default]
-// 1 -> esp-now on, recv cmd from known MAC addr
-// 2 -> esp-now on, recv broadcast cmd
+// 0 -> reception off; 1 -> reception on [default]
+// JSON control defaults off and requires the separate T416 policy.
 // {"T":411,"mode":1}
 #define CMD_SET_ESP_NOW_MODE 411
 // {"T":412}
 #define CMD_GET_MAC 412
-// {"T":413,"mac":"FF,FF,FF,FF,FF,FF","data":"{\"T\":205,\"freq\":500,\"duration\":30}"}
+// {"T":413,"mac":"FF:FF:FF:FF:FF:FF","data":"{\"T\":205,\"freq\":500,\"duration\":30}"}
 #define CMD_ESP_NOW_SEND 413
 // {"T":414,"mac":"FF:FF:FF:FF:FF:FF"}
 #define CMD_ADD_MAC 414
-// {"T":415,"fake":0}
-#define CMD_FAKE_MAC 415
+// Remove the peer and its saved control authorization.
+// {"T":422,"mac":"AA:BB:CC:DD:EE:FF"}
+#define CMD_DELETE_MAC 422
 
 // esp-now test:
 // {"T":490,"mac":"FF:FF:FF:FF:FF:FF","data":"{\"T\":490}"}
@@ -477,9 +477,6 @@ static int timeOffset = 50;
 // the time for ESP32 to reboot after receiving a reboot command
 // {"T":600}
 #define CMD_ESP32_REBOOT 600
-// clear nvs
-// {"T":601}
-#define CMD_CLEAR_NVS 601
 // reset littleFS
 // {"T":602}
 #define CMD_RESET 602
@@ -496,3 +493,11 @@ static int timeOffset = 50;
 // --- Test ---
 // {"T":9999}
 #define CMD_TEST 9999
+// ESP-NOW persistent policy, receive notices, chat and status.
+#define CMD_ESP_NOW_POLICY 416
+#define CMD_ESP_NOW_LED 417
+#define CMD_ESP_NOW_BUZZER 418
+#define CMD_ESP_NOW_CHAT 419
+#define CMD_ESP_NOW_STATUS 420
+
+#define CMD_BOOT_CONFIG_EXPORT 421
