@@ -23,7 +23,7 @@
 |WebSocket|WebSocketTransport|WebSocketTransport（ws://）|下文|
 |CAN|python-can：SocketCAN/PCAN/Vector/SLCAN等|Linux SocketCAN、跨平台SLCAN、CanBus扩展|[CAN教程](can.md)|
 
-完整字段、CAN字节表、ACK语义见[JSON/CAN接口](api.md)。CAN不支持任意通用JSON命令，反馈也不包含完整JSON字段。
+完整 JSON 示例与结果读取见 [JSON 接口](api.md)；CAN 字节表和 ACK 见 [CAN 总线通信](can.md)。CAN不支持任意通用JSON命令，反馈也不包含完整JSON字段。
 
 ## Python最小程序
 

@@ -1,5 +1,6 @@
 # Lyo-D42 1.0.0
 
+Use the [JSON interface guide](lyo-wiki/en/api.md) and [complete functional command reference](lyo-wiki/en/json-reference.md) for copyable commands and high-frequency/reliable slot selection. CAN byte layouts are in the [CAN chapter](lyo-wiki/en/can.md#can-frame-reference).
 ESP32-S3 dual-stepper chassis firmware with a language-switchable English/Chinese web console and USB CDC, UART0, HTTP, WebSocket and CAN control. Python and Rust SDKs are included in sdk/.
 
 The wheel speed hard cap is **0.32 m/s**. Native speed quantization is capped at register489 (about0.31963m/s). Physical acceleration is sent as accel_mps2 (0.01–5m/s²; CAN0.01–2.54). Soft stopping ramps down; T800, faults and watchdog expiry disable directly. Auto hill hold allows driving and holds at current register60 after stopping. Disabling it releases outputs; firmware verifies register40 and retries failed releases.

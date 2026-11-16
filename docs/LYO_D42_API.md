@@ -1,5 +1,7 @@
 # Lyo-D42 JSON / CAN API · 1.0.0
 
+面向使用者的新版文档从 [JSON 接口使用指南](lyo-wiki/zh/api.md) 开始；[完整功能指令](lyo-wiki/zh/json-reference.md) 按功能提供全部可复制 JSON，[CAN 帧格式](lyo-wiki/zh/can.md#can-frame-reference) 和 [ESP-NOW](lyo-wiki/zh/esp-now.md) 单独说明。下文保留工程参数参考。
+
 ## 单位、限制与共同规则
 
 - 左轮ID1、右轮ID2；所有公开轮速均以前进为正。v单位m/s，w单位rad/s（逆时针为正），左右轮速度为 `v ± w × 0.159 / 2`。

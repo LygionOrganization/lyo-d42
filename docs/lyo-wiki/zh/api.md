@@ -1,185 +1,199 @@
-# Lyo-D42 JSON / CAN API · 1.0.0
+# JSON 接口
 
-## 单位、限制与共同规则
+按需要控制的功能查找完整指令，复制示例后修改参数即可。本文适用于 **Lyo-D42 1.0.0**。
 
-- 左轮ID1、右轮ID2；所有公开轮速均以前进为正。v单位m/s，w单位rad/s（逆时针为正），左右轮速度为 `v ± w × 0.159 / 2`。
-- **轮速硬上限0.32m/s**。超过配置max_speed的连续速度同比缩放；T809不接受大于0.32的配置，定距速度也不能超限。驱动寄存器上限向下取整为489，对应约0.31963m/s，避免量化超过0.32。
-- `accel_mps2`：0.01..5m/s²；随每条目标速度发送。两轮按最大速度差同比插值，控制任务执行斜坡。实际地面加速度受负载、总线时序和失步影响。
-- 旧`acc`（1..254，默认15）仍为驱动寄存器加速度，与`accel_mps2`互斥。新应用应明确使用物理单位字段。定距/定角会将物理加速度换算为各轮原生寄存器，量化并限制到1..254。
-- JSON一行一条，UTF-8，最多255字节，不含换行；T必须为整数。可选rid为uint32。
-- 默认最新指令槽只保留最新一条；`reliable:true`使用8项FIFO。满载拒绝新可靠指令。HTTP 202仅表示入队；429表示未受理。
-- 所有通道共享底盘控制权，使用单一驾驶源。无自动重发或幂等去重；定距指令超时后先查询状态，不能盲目重发。
+## 按功能找指令
 
-## JSON 指令全集（底盘）
+| 要做什么 | 阅读入口 |
+| --- | --- |
+| 驾驶、停车、定距、转向、驻坡、射灯 | [底盘完整指令 T800–811](json-reference.md#chassis) |
+| ESP-NOW 聊天、发送 JSON、添加/删除 MAC、设置控制权限 | [ESP-NOW 完整指令](json-reference.md#espnow) · [使用流程](esp-now.md) |
+| 读取板载惯性传感器 | [IMU 指令 T740](json-reference.md#imu) |
+| 修改 Wi-Fi、设置 USB/UART 消息输出 | [网络与输出指令](json-reference.md#network) |
+| 扫描设备、控制 Node、步进电机或编码器 | [总线设备指令](json-reference.md#bus) |
+| 控制外接舵机、OLED 或灯光模块 | [舵机指令](json-reference.md#servos) · [外接模块指令](json-reference.md#modules) |
+| 创建、读取、保存、运行任务脚本 | [任务脚本指令](json-reference.md#missions) |
+| 重启、清文件系统、发送原始 CAN 帧 | [系统维护指令](json-reference.md#system) |
 
-| T | 参数/示例 | 行为 |
-|---|---|---|
-|800|`{"T":800}`|强制停车停用，清队列、退出任务、关闭驻坡。JSON无执行ACK；CAN只确认接收|
-|801|`enable:true/false`|显式初始化/使能，或停用；普通运动会自动使能|
-|802|`left,right`（轮rpm），`accel_mps2`|轮转速，输出轮rpm，不是电机轴rpm|
-|803|`left,right`（m/s），`accel_mps2`|独立左右轮线速度|
-|804|`v,w,accel_mps2`|车体速度，例如`{"T":804,"v":0.1,"w":0,"accel_mps2":0.2}`|
-|805|`distance`（−100..100m）、`speed`（0.005..max_speed）、`accel_mps2`|相对定距，开始时必须静止|
-|806|`degrees`（−36000..36000°）、`speed`、`accel_mps2`|相对原地旋转，正数逆时针|
-|807|`brightness`（0..1）|射灯；0关闭，非零映射到min_duty..100%|
-|808|无|读取缓存反馈，不刷新运动心跳|
-|809|见配置表|停用状态保存配置，可只提供要修改的字段|
-|810|无|已使能底盘心跳，不自动使能、不改变目标|
-|811|`hold:true/false`|自动驻坡策略开关，行驶时切换不打断运动|
+[完整 JSON 功能指令表](json-reference.md) 按功能收录全部已审核指令，每条均提供完整 JSON 和对应说明。CAN 接线、帧格式及字节表请看 [CAN 总线通信](can.md)。
 
-T802–804可带`soft_stop`布尔值：物理加速度指令默认true；目标双轮零速度时按加速度减速，false则直接停止。非零速度变化始终遵循物理加速度。网页柔性停止开关默认关闭。
+## 先发送一条状态查询
+
+在 WEB UI 的 **JSON 控制台** 中粘贴下面的对象并点击发送。也可以从 USB CDC、HTTP 或 WebSocket 发送同一条指令。
 
 ```json
-{"T":804,"v":0.1,"w":0,"accel_mps2":0.2,"rid":100}
-{"T":804,"v":0,"w":0,"accel_mps2":0.1,"soft_stop":true,"rid":101}
-{"T":811,"hold":true,"rid":102,"reliable":true}
-{"T":809,"timeout_ms":3000,"rid":103,"reliable":true}
+{"T":808,"rid":1,"reliable":true}
 ```
 
-## 驻坡、释放与心跳
+这条指令读取状态，不使底盘运动，也不延长运动心跳。返回结果中应有相同的 `rid:1` 和 `ok:true`；`enabled`、`state`、`wheels` 分别用于查看使能状态、运行状态和车轮反馈。
 
-自动驻坡开启时，非零指令正常驾驶；零速/定距完成后位置保持，电流寄存器60。关闭驻坡，停车后关闭驱动扭矩。停用最后写寄存器40=0并读回确认，失败时每100ms重试，`release_pending`为true期间禁止重新运动。读回不能替代实机电流和机械检查。
+| 从哪里发送 | 操作方法 |
+| --- | --- |
+| WEB UI | JSON 控制台会显示发送结果 |
+| USB CDC | 将完整 JSON 编码为 UTF-8，末尾加换行；接线和串口设置见 [USB CDC 与 UART](usb-cdc.md) |
+| HTTP | `POST http://192.168.4.1/api/cmd`，请求类型 `application/json`；之后读取 `GET /api/result`，按相同 `rid` 找结果 |
+| WebSocket | 连接 `ws://192.168.4.1/ws`，每帧发送一个完整 JSON；持续接收并匹配 `rid` |
+| ESP-NOW | 用 T413 发送给另一台设备，先完成 [对端与权限设置](esp-now.md)；该通道不自动回传远端执行结果 |
 
-默认心跳3000ms，可配置100..60000ms。有效使能、运动、驻坡和T810续期；状态、射灯、配置、无效命令不续期。减速、定距和驻坡也需要更新。推荐100ms控制周期；如将超时设为100ms，需要更短周期并考虑传输抖动。T800、故障和心跳超时直接停用，不等待柔性停止。总线断线可能导致停止指令无法抵达驱动器，不能把软件ACK当作机械停止。
+HTTP 示例（设备地址按当前网络修改）：
 
-原始步进调试T720–726交出底盘控制权，不属于正常底盘运动接口；原始调试输出需主动关闭。底盘API的保护不代表这些原始命令也有同样的看门狗。
-
-## 持久配置 T809
-
-| 字段 | 范围 | 默认 |
-|---|---|---|
-|can_id|1..127|1|
-|max_speed|0.01..0.32m/s|0.32|
-|min_duty|0.01..1|0.1|
-|timeout_ms|100..60000整数ms|3000|
-|current|1..1000，驱动电流参数，不是A|200|
-
-先停止并关闭驻坡再配置。写入 boot.mission；上电不会恢复运动。已有超出0.32的旧速度配置在加载时回退到0.32。Web设置页支持单独保存心跳。
-
-## 状态 T808 / GET /api/chassis
-
-顶部字段：`ok,ready,enabled,state,release_pending,hill_hold,holding,debug,motor_error,motor_id,left_mps,right_mps,remaining_m,led,max_speed,min_duty,can_id,timeout_ms,current,sta_rssi,ap_clients,wheels,tilt`。
-
-- `hill_hold`为自动驻坡开关，`holding`为正在保持；`left_mps/right_mps`为目标，不是实际测量。
-- `ready`只表示上次初始化结果。`state`可能为disabled、idle、velocity、decelerating、position、completed、hill_hold、stopped、watchdog或错误状态。
-- 每轮包含`id,valid`，有效时含`mps,voltage,temperature_c,status,current_valid`；电流有效时提供`current_raw`。
-- 普通反馈运动时约100ms、停用时500ms采样，超过1000ms无效；故障位或必需反馈失败停用。
-- 电流通过库寄存器69–70读取，约500ms一次。当前资料未确认安培换算，不得标成校准后的A值；不支持/失败时current_valid=false，该可选读取不影响运动。
-- `tilt`为 valid/roll/pitch，单位为度；与网页使用同一 Z 正方向 +90°、再绕旋转后 X 轴 180° 的安装修正，仅计算重力倾角。T740 保留原始 XYZ 加速度及 XYZ 角速度，不包含航向、四元数或积分姿态。
-- OLED电池电压使用缓存值，失效显示`-- V`。底盘停用且控制通信安静至少1秒时后台刷新，首次空闲可刷新，随后最多每60秒一次；忙碌持续顺延，不额外查询驱动总线。
-
-JSON结果用rid匹配。HTTP用`GET /api/result`（只保存最新带rid结果）或WS；USB默认输出结果。UART0需先开启回复：`{"T":604,"echo":0,"uart":1,"usb":1}`，再发带rid查询。
-
-## CAN 指令集
-
-Classic CAN 2.0B，500kbit/s，29位扩展数据帧，DLC严格为8，不能使用RTR或CAN FD。
-
-```text
-request ID = 0x18EF0000 | (node << 8) | op
-op bit7 = reliable queue (1) / latest slot (0)
-bytes0..1 = uint16 sequence, little endian
+```powershell
+Invoke-RestMethod -Method Post -Uri http://192.168.4.1/api/cmd -ContentType application/json -Body '{"T":808,"rid":1,"reliable":true}'
+Invoke-RestMethod -Uri http://192.168.4.1/api/result
 ```
 
-| op低7位 | JSON T | bytes2..7 |
-|---|---|---|
-|0|800|全0；停车停用|
-|1|801|byte2 bool enable，其余0|
-|2|802|i16 left×100 rpm，i16 right×100 rpm，u8 acceleration，u8 flags|
-|3|803|i16 left mm/s，i16 right mm/s，u8 acceleration，u8 flags|
-|4|804|i16 v mm/s，i16 w mrad/s，u8 acceleration，u8 flags|
-|5|805|i16 distance mm，i16 speed mm/s，u8 acceleration，u8 flags|
-|6|806|i16 angle×100°，i16 speed mm/s，u8 acceleration，u8 flags|
-|7|807|u16 brightness 0..1000，其余0|
-|8|808|全0；状态查询|
-|9|809|u8 node，u8 max_speed（单位0.002m/s），u8 min_duty（%），u8 timeout（10ms），u16 current|
-|10|810|全0；心跳|
-|11|811|byte2 bool hold，其余0|
-|12|809|u16 timeout_ms，其余0；新超时配置，支持100..60000ms|
+HTTP 返回 `202` 只表示指令已接收；最终结果需要匹配 `rid` 后查看 `ok`，失败时查看 `error`。`/api/result` 只保留最新一条带 `rid` 的结果，同时最多等待一条请求，避免其它客户端覆盖结果。`rid` 可使用 0–4294967295 的整数，每次请求换一个值。
 
-op2..6：flags bit7=1时acceleration单位0.01m/s²（1..254，即0.01..2.54），bit0为soft_stop，bit1..6必须0。flags=0兼容旧寄存器acc。所有多字节字段均小端。CAN定距范围−32.768..32.767m，转角−327.68..327.67°；超过编码范围用分次任务或JSON接口。op9的timeout最高2550ms，3秒超时请用op12；固件1.0.0不改变旧op9字节布局。
+每条指令最多 **255 UTF-8 字节**，不含串口末尾换行。中文通常占多个字节。通过串口发送时一行一条，通过 HTTP/WS 发送时一个请求/帧一个对象。
 
-### CAN 反馈
+## 高频槽和可靠槽怎么选
 
-ACK ID=`0x18EE0000 | node<<8 | op低7位`，DLC3：seq u16、code u8（0成功，1拒绝）。op0仅确认收到停车请求。op12结果使用12，不是9。
+连续驾驶时，旧速度目标很快就会失去意义；保存配置、添加对端时，每一条操作都需要得到处理。根据这个区别选择发送方式：
 
-op8还返回三条DLC8状态帧，均以seq u16开头：
-
-| ID低字节 | bytes2..7 |
-|---|---|
-|`0x18EDnn00`|ready, enabled, ID1 valid, ID2 valid, ID1 voltage×10, light%|
-|`0x18EDnn01`|i16 ID1 mm/s, i16 ID2 mm/s, ID1 status, ID2 status|
-|`0x18EDnn02`|i16 ID1 current_raw, i16 ID2 current_raw, ID1 current_valid, ID2 current_valid|
-
-只接受正确node和seq的帧，帧顺序不固定。当前CAN反馈没有完整JSON的温度、姿态、配置、state字符串。SDK需要1.0.0的第三条状态帧，旧固件会报不完整超时。收到不匹配/错误帧应忽略，不得将其当作本次结果。
-
-例：node1、seq42、v=0.1m/s、w=0、a=0.2m/s²、柔性停止与可靠槽开启：ID `18EF0184`，数据 `2A 00 64 00 00 00 14 81`。设置3000ms超时：ID `18EF018C`，数据 `2B 00 B8 0B 00 00 00 00`（先停用）。
-
-当前配置统一保存到 boot.mission；不保留 NVS 设置或旧版本迁移。产品显示名为Lyo-D42，PlatformIO项目标识为lyo-d42。
-
-## ESP-NOW 消息与控制（Lyo-D42 固件扩展）
-
-本节适用于本仓库的 Lyo-D42 固件；RoboCore S3 独立产品尚需移植。出厂默认开启接收，关闭 JSON 控制。双方需在相同 Wi-Fi 信道；STA 接入路由器后可能跟随路由器信道。
-
-| T | 示例 | 行为 |
+| 使用场景 | 发送方式 | 排队行为 |
 | --- | --- | --- |
-| 411 | `{"T":411,"mode":1}` | 0 关闭全部接收，1 开启消息接收；不接受旧版 mode=2。 |
-| 413 | `{"T":413,"mac":"AA:BB:CC:DD:EE:FF","data":"{\"T\":808}"}` | 向已添加的对端发送原始 JSON 指令；data 为 JSON 字符串，ok 仅表示本机协议栈提交结果。 |
-| 414 | `{"T":414,"mac":"AABBCCDDEEFF"}` | 添加并持久保存对端，按 T+MAC 去重；接受冒号和小写，统一为大写冒号格式。广播为 FF:FF:FF:FF:FF:FF。 |
-| 416 | `{"T":416,"enable":true,"allow_all":false,"macs":["AA:BB:CC:DD:EE:FF"]}` | 独立控制权限。macs 替换白名单，必须先添加单播对端；省略字段保留原值。 |
-| 416 | `{"T":416,"mac":"AA:BB:CC:DD:EE:FF","allowed":true}` | 增量授权，allowed=false 撤销；适用于超过单条 255 字节指令容量的白名单。 |
-| 417 | `{"T":417,"enable":true}` | 接收时闪射灯约 80 ms，再恢复原亮度；不改变运动状态或心跳。 |
-| 418 | `{"T":418,"enable":false}` | 保存蜂鸣设置。Lyo-D42 无独立蜂鸣器，不发声；GPIO21 专用于射灯。为后续 RoboCore S3 移植保留。 |
-| 419 | `{"T":419,"macs":["FF:FF:FF:FF:FF:FF"],"text":"Hello"}` | 发送文字消息，可选一个或多个收件人。results 按 MAC 返回 accepted；只表示协议栈接受，不保证无线送达。 |
-| 420 | `{"T":420,"after":0}` | 查询状态与 after 序号之后最多 6 条待取消息。返回 mode、enable、allow_all、macs、peers、led、buzzer、buzzer_supported、ready、channel、dropped、oldest、latest、events。 |
-| 421 | `{"T":421,"offset":0}` | 导出配置，每页最多 6 条 settings；返回 next 时继续分页。包含 Wi-Fi 密码，请妥善保存。 |
-| 422 | `{"T":422,"mac":"AA:BB:CC:DD:EE:FF"}` | 删除无线对端、boot.mission 中该 MAC 的全部 T414 记录及 T416 白名单引用；保留其它对端与全局权限。重复删除不增长文件，T422 本身不保存为任务行。 |
+| 遥控驾驶、持续更新左右轮速度、心跳 | **高频槽**：省略 `reliable`，或写 `reliable:false` | 只保留最新一条尚未执行的指令，新目标覆盖旧目标 |
+| 定距/定角、保存配置、添加/删除对端、发送单条消息或读取需匹配的结果 | **可靠槽**：添加 `reliable:true` | 最多缓存 8 条，按进入可靠槽的顺序取出；满时拒绝新指令，HTTP 返回 429 |
 
-### 删除对端
-
-“ESP-NOW 对端”列表中每个 MAC 都有“删除对端”按钮，也可以发送 `{"T":422,"mac":"AA:BB:CC:DD:EE:FF","reliable":true}`。支持无冒号和小写 MAC，也支持删除广播地址。成功返回 `ok:true,saved:true,mac,removed`；`removed` 表示该地址此前是否存在于运行时对端/无线表。目标已不存在时仍可成功清除残留保存记录，重复请求不会增长文件或重复写闪存。
-
-删除将该 MAC 的所有 T414 记录与所有 T416 白名单引用在同一次 boot.mission 替换中清除，不追加删除命令，也不改变其它设置。成功后刷新授权、JSON 发送及聊天的目标选择。广播聊天仍允许主动选择广播发送；发送时可重新建立运行时广播对端，不会因此保存 T414。
-
-删除不是接收黑名单：文字仍可能收到，`allow_all:true` 时该来源也仍可能执行 JSON。若要仅允许指定设备控制，请使用 `allow_all:false` 的白名单。
-
-无线删除失败返回 `peer_delete_failed_settings_unchanged`，不写配置。文件提交失败时保留原文件并恢复完整无线对端参数；若恢复也失败，返回 `boot_save_failed_peer_restore_failed` 和 `json_control_disabled:true`，在 RAM 中关闭 JSON 控制。普通保存失败返回 `boot_save_failed_settings_unchanged`。文件采用既有临时写入、回读核对和重命名提交，掉电后只恢复已提交版本，不会把删除操作作为开机任务重放。真实无线删除、恢复与掉电时序尚待实机验证。
-
-### 网页发送 JSON 指令
-
-ESP-NOW 选项卡中的“发送 JSON 指令”组件与聊天分别操作：先添加对端，勾选一个或多个接收设备，在编辑器内输入含整数 `T` 的 JSON 对象，点击“通过 ESP-NOW 发送”。广播需先添加 `FF:FF:FF:FF:FF:FF`，新加入的对端默认不勾选。示例按钮仅填入编辑器，不自动发送；切换语言和刷新对端状态会保留编辑内容及已有选择。
-
-网页复用 T413，为每个接收设备顺序发送一条 `reliable:true` 指令，逐个显示提交结果，不自动重试。`data` 直接承载压缩后的 JSON，未套入聊天封装。无线内容最多 249 UTF-8 字节，包含转义及本机请求字段的完整指令仍受 255 字节上位机限制，网页在发送前统一检查。格式错误、缺少整数 `T`、聊天封装或过长内容均不会发送。
-
-接收设备需开启 T411 接收和 T416 JSON 控制，并允许发送设备的 MAC。发送设备自己的接收/控制开关不限制发送。返回结果只证明本机提交，不保证对方收到或执行；T413 不自动把远端查询结果传回来。发送内容、目标勾选和结果不写入 boot.mission。
-
-不建议 allow_all=true：同信道内任何设备可能控制本机。MAC 白名单不是加密身份认证。即使接收开启，只有 enable=true 且来源在白名单内（或显式 allow_all=true）的 JSON 指令才进入原有控制队列。添加对端不自动授权。接收关闭时文字和 JSON 都被丢弃。
-
-聊天无线帧为 `{"espnow_chat":1,"text":"Hello"}`，使用 250 字节补零帧，编码后最多 249 UTF-8 字节。纯文本和旧版 T413 帧也可接收；聊天封装永不作为 JSON 执行，即使文字看起来像指令。USB CDC 和 WebSocket 推送示例：
+高频驾驶示例：约每 100 ms 发送新的速度目标，松开控制时发送零速度。
 
 ```json
-{"T":419,"event":"espnow_rx","seq":10,"mac":"AA:BB:CC:DD:EE:FF","text":"Hello","kind":"text","authorized":false}
+{"T":804,"v":0.05,"w":0,"accel_mps2":0.2,"soft_stop":true}
 ```
 
-接收回调只写入 16 项 RAM FIFO，溢出丢弃新项并增加 dropped；独立任务处理消息。处理后的最近 32 条记录只作为短时 RAM 传输队列，供上位机用 T420/after 顺序补读；每页处理后将 after 更新为最后一个 seq，oldest 可检测缺口。USB 拥塞时不会阻塞底盘，推送可能丢失，请用序号补读；不承诺断线期间无限保留或端到端可靠交付。Web UI 每次打开从 latest 开始，当前页面最多显示 100 条，刷新清空，不写 localStorage、NVS 或文件系统。聊天记录不掉电保存。
+可靠槽示例：停用底盘后保存心跳超时，等待本次结果再发送下一项配置。
 
-上位机对设置和发送命令使用 `reliable:true` 进入现有 8 项可靠 FIFO，并携带 rid 匹配结果；队列满会拒绝新指令，超时先查询确认，不盲目重试。单条上位机 JSON 仍限 255 UTF-8 字节；Web UI 自动拆分多收件人发送及白名单更新。状态也可通过 `GET /api/espnow?after=10` 读取，不占控制指令槽。
+```json
+{"T":809,"timeout_ms":3000,"rid":2,"reliable":true}
+```
 
-T400、T411、T414、T416、T417、T418、T604 和 T809 的设置保存在 boot.mission。同一 T 原位更新并删除旧重复项，T414 按 T+MAC 匹配；重复保存相同内容不重写闪存。聊天、运动、射灯当前亮度和驻坡状态不保存。T809 保存全部当前底盘参数，不读取、写入或迁移旧 NVS；首次启动直接建立默认 mission 配置。boot 中先恢复对端，最后恢复控制权限；恢复设置不触发运动。
+两个槽共用执行器；都有待执行指令时交替取出，已开始执行的指令不会被新指令抢占。可靠槽避免待执行指令被新目标覆盖，**不保证动作成功、网络送达或无线对端已执行**。出现超时先查询状态，不要盲目重发定距、转向或写设置。
 
-页面支持导出配置为 boot.mission 并导入另一台设备；`GET /api/boot-config?offset=0` 与 T421 相同。专用导出仅包含上述设置指令，原有系统 boot 保护保持生效；导入逐条调用已有 JSON 接口，先加对端、再授权，最后应用 Wi-Fi，连接可能中断。导入按键合并配置，不删除目标已有的其它对端；导入中断时已完成的设置仍生效，可查询后继续。文件第一行为说明，之后每行一个 JSON。导出不包含硬件 MAC、消息或运动指令。
+`{"T":800}` 强制停车停用、清空两槽并退出任务循环，绕过普通排队；它没有 JSON 执行 ACK，应再查询状态确认。`{"T":0}` 只退出任务循环，不等于底盘停车。
 
-验证：主机与浏览器测试使用模拟设备；实际射频通信、USB 拥塞恢复、掉电恢复和灯光效果尚未在硬件验证。未烧录硬件或部署 wiki。
+## 常用操作
 
-### 配置提交与掉电恢复
+### 驾驶和停车
 
-配置保存使用“写临时文件 → 关闭并回读核对 → 重命名替换正式文件”。短写、回读不一致或重命名失败时返回错误，保留原正式文件；启动不会将遗留 `.tmp` 文件当作已提交配置。单个 boot.mission 限 16 KiB。语义相同的设置（即使 JSON 键顺序不同）不会重写文件；缺失的默认项一次性合并提交。
+让底盘以 0.05 m/s 前进，加速度 0.2 m/s²：
 
-T411、T416、T417、T418、T604、T809 先提交文件再改变运行状态；失败保持原状态。T414 先验证无线对端能否添加，文件保存失败时撤销此次新增对端；若无线驱动撤销也失败，返回 `boot_save_failed_peer_rollback_failed`，不会授予控制权限。Wi-Fi 保存成功但 AP 应用失败时会返回 `saved:true` 与 `ok:false`，配置仍保留，可供重启恢复。
+```json
+{"T":804,"v":0.05,"w":0,"accel_mps2":0.2,"soft_stop":true}
+```
 
-Lyo-D42 应用层以 boot.mission 为当前配置的唯一保存来源；T809 不再同时写 NVS。应用设置完全使用 mission，不读取或迁移旧 NVS。启动恢复不写回文件或 NVS，也不自动恢复运动。恢复按 Wi-Fi、对端、其它设置、控制权限的顺序执行；忽略空行，坏行不会隐藏后续设置，单例取最后一条。启动只处理当前配置白名单，不会执行 boot.mission 中的运动、任务循环或其它运行指令；需要执行的用户任务请手动调用 T308。发现损坏或配置应用失败时关闭 ESP-NOW JSON 控制，并在 `/api/info` 返回 `boot_restore_ok:false`。
+`v` 为 m/s，正数前进；`w` 为 rad/s，正数逆时针。普通运动会自动使能，无需反复发送 T801。左轮 ID1、右轮 ID2，公开轮速以前进为正；单轮硬上限 **0.32 m/s**，连续速度超限时同比缩放。
 
-文件系统挂载失败时保留已有数据，不自动格式化；只有确认整个文件系统分区全为 0xFF 的首次使用情况才自动初始化。`/api/info` 的 `filesystem_ready` 表示挂载状态。若启动 Wi-Fi 配置不能应用，会临时启动默认 Robot 热点供诊断，不写回覆盖原配置；明确保存的 Wi-Fi 关闭状态会保留。T601 不再支持；清文件系统仍须显式调用 T602。
+按给定加速度减速至零：
 
-常见规模的 Web 白名单保存改为一条 T416 提交，避免先清空再逐项保存。超出 255 字节的名单仍分步处理，控制权限关闭到全部完成；批量导入也按条提交，整体不构成单次事务，中断后保留已提交设置。故障注入测试覆盖短写、写坏、回读失败、重命名失败、遗留临时文件及保存失败后参数不变。真实闪存的断电时序仍需上板验证。
+```json
+{"T":804,"v":0,"w":0,"accel_mps2":0.2,"soft_stop":true}
+```
 
-当前 IMU 安装修正是在上一版坐标系基础上依次旋转 Z +90°、新 X +180°，因此新轴为（旧 Y、旧 X、−旧 Z），右手性保持。计算倾角使用的机器人重力分量为传感器原始（az、ax、ay）；T740 原始测量轴不重排。旧横滚 179° / 俯仰 3° 的样本应约为新横滚 −3° / 俯仰 −1°，不自动扣除剩余偏差。网页使用固定观察方向，不估算航向。当前下载包未更新。
+需要立即停用时发送：
+
+```json
+{"T":800}
+```
+
+`accel_mps2` 范围 0.01–5 m/s²，随目标速度一起发送；不要与旧寄存器字段 `acc` 混用。`soft_stop:false` 在目标为零时直接停车；故障、T800 和心跳超时始终直接停用。独立控制左右轮 m/s 用 T803，轮 rpm 用 T802，完整示例见 [底盘指令表](json-reference.md#chassis)。
+
+### 定距和转向
+
+静止时前进 0.1 m：
+
+```json
+{"T":805,"distance":0.1,"speed":0.03,"accel_mps2":0.2,"rid":10,"reliable":true}
+```
+
+静止时原地逆时针转 90°：
+
+```json
+{"T":806,"degrees":90,"speed":0.03,"accel_mps2":0.2,"rid":11,"reliable":true}
+```
+
+两条示例分别执行，不要同时发送。`distance` 可为 −100–100 m，负值后退；`degrees` 可为 −36000–36000°。`speed` 是轮速，范围 0.005–当前 `max_speed` m/s，最多 0.32。长动作会分段执行，地面距离和角度仍需实机标定。
+
+等待启动结果后，在动作、减速或驻坡期间持续发送 T810 心跳，直到确认停用或结束保持。收到启动成功不表示已经走完。
+
+### 心跳和驻坡
+
+底盘已使能时发送心跳：
+
+```json
+{"T":810}
+```
+
+默认 **3 秒**没有有效控制更新就停用，推荐约 100 ms 控制周期。持续驾驶直接更新速度即可，无需在速度更新之间再插入 T810；状态查询、射灯和配置不会续期。T810 不会自动使能底盘，也不改变运动目标。
+
+打开自动驻坡：
+
+```json
+{"T":811,"hold":true,"rid":12,"reliable":true}
+```
+
+开启后仍可驾驶，停车时以电流寄存器值 60 保持轮位；关闭使用 `hold:false`，停车后释放扭矩。`hill_hold` 是开关，`holding` 是当前是否正在保持，两者不同。保持期间也需要心跳。
+
+### 射灯
+
+```json
+{"T":807,"brightness":0.1,"rid":13,"reliable":true}
+```
+
+`brightness` 为 0–1，0 完全关闭；非零值映射到配置的最低 PWM 至 100%，默认最低 PWM 为 **10%**。这不是把 brightness 直接当作 PWM 百分比。修改最低 PWM 使用下面的 T809。
+
+### 保存底盘配置
+
+先停用，并等待本次指令成功：
+
+```json
+{"T":801,"enable":false,"rid":20,"reliable":true}
+```
+
+然后保存需要修改的项目，例如最低 PWM 为 10%、心跳超时为 3 秒：
+
+```json
+{"T":809,"min_duty":0.1,"timeout_ms":3000,"rid":21,"reliable":true}
+```
+
+只填写需要修改的项目，省略的项目保持当前值。完整配置示例与各项范围见 [T809](json-reference.md#chassis)：`can_id` 1–127，`max_speed` 0.01–0.32 m/s，`min_duty` 0.01–1，`timeout_ms` 100–60000 整数 ms，`current` 1–1000（寄存器值，不是安培）。
+
+成功时返回 `ok:true,saved:true`。配置保存在 `boot.mission`，同类设置原位更新，不反复追加；启动恢复设置，不恢复运动。保存失败时原设置保留。
+
+### 读取车轮状态和板载 IMU
+
+查询底盘状态：
+
+```json
+{"T":808,"rid":30,"reliable":true}
+```
+
+读取板载六轴传感器：
+
+```json
+{"T":740,"rid":31,"reliable":true}
+```
+
+查看 T808 的 `wheels` 时，先确认每轮 `valid` 再使用 `mps`、`voltage`、`temperature_c`。`left_mps/right_mps` 是目标速度；实际轮速在 `wheels` 中。`current_raw` 只有 `current_valid:true` 才有效，不能直接作为安培值。
+
+`tilt` 提供重力横滚/俯仰（度），没有航向。T740 提供原始 XYZ 加速度（g）、XYZ 角速度（°/s）和温度（°C），没有航向或积分姿态；未安装传感器会返回 `imu_not_present`。
+
+连续监看可直接读取 `GET /api/chassis` 或 `GET /api/imu`，无需占用指令槽，也不会续期运动心跳。
+
+## ESP-NOW 和其它功能
+
+[ESP-NOW 通信](esp-now.md) 按添加对端、授权、聊天、发送 JSON、删除 MAC 和保存设置说明用法；[完整指令表](json-reference.md#espnow) 提供 T410–422 的可复制示例。
+
+总线外设、舵机、网络及任务脚本也在 [完整 JSON 功能指令](json-reference.md) 中按用途分类。外设示例使用 ID3 / ID4，须按实际设备修改；ID1 / ID2 保留给底盘车轮。正常驾驶使用底盘指令；原始步进调试会交出底盘控制权，离开前需关闭调试输出。
+
+## 收到错误时怎么处理
+
+| 现象 | 处理方法 |
+| --- | --- |
+| `disable chassis before configuration` | 发送 T801 停用并等待成功，再保存 T809 |
+| `position move requires stationary wheels` | 先停止并确认静止，再发定距/定角 |
+| `expired command` 或 `watchdog` | 检查控制周期、排队延迟和连接；确认目标仍有效后再重新控制 |
+| HTTP 429 | 可靠槽已满，本条未受理；降低发送频率，等待已有请求结果 |
+| 收到的 `rid` 与请求不同 | 这是其它请求的结果，不能当成本条指令成功；检查是否有多个控制客户端 |
+| ESP-NOW 提交成功但对方没动作 | 检查信道、MAC、接收开关、JSON 控制权限及白名单；本机提交不等于远端执行 |
+
+故障、停车能力、距离精度和射频效果需实机验证；软件回复不替代机械状态检查。

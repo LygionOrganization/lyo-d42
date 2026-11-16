@@ -7,7 +7,9 @@ Lyo-D42 基于 ESP32-S3 / RoboCore S3，配备 ID1、ID2 两个步进驱动器�
 | 新手，让底盘动起来 | [快速开始与网页控制](quickstart.md) |
 | 接线、扩展设备 | [硬件与供电](hardware.md) |
 | 产品模型、URDF 与开源下载 | [3D 模型与 URDF 素材](models.md) |
-| 查询指令、CAN 帧 | [JSON / CAN 协议](api.md) |
+| 复制完整指令、选择高频槽或可靠槽 | [JSON 接口](api.md) · [完整功能指令](json-reference.md) |
+| ESP-NOW 对端、聊天与 JSON 控制 | [ESP-NOW 通信](esp-now.md) |
+| CAN 接线与协议帧 | [CAN 总线通信](can.md) |
 | Python / Rust / ROS2 集成 | [上位机开发](host.md) |
 | 修改固件与网页 | [进阶二次开发](development.md) |
 | 无法运动、OLED、驻坡 | [故障排查](faq.md) |

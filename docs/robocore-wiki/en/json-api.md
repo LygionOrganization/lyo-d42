@@ -9,47 +9,6 @@ ESP-NOW uses a zero-padded 250-byte frame and does not automatically return exec
 
 See [Web automation scripts](automation.md) for editing, saving and running missions.
 
-## Common fields and operating sequence
-
-JSON field names are case-sensitive. Examples are complete objects: change IDs, positions and speeds for your hardware before sending. Supply all shown fields unless explicitly optional. Legacy servo/arm interfaces retain their original protocol and lack the new bus API’s comprehensive validation; check mechanical travel yourself. Sync commands validate array lengths, unique IDs, numeric types and positions (SCS0–1023, other sync families0–4095).
-
-| Field | Meaning and units |
-| --- | --- |
-| `id / old_id / new_id` | Current, old and new device IDs. Use an individual ID. Some legacy protocols accept broadcast254; never broadcast reads or ID changes |
-| `baud` | Controller UART bus bitrate; must match devices. Prefer T=10. Startup configuration applies again after reboot |
-| `pos` | Servo position counts; commonly0–1023 for SCS,0–4095 for STS/SMS/HLS. Model-specific limits take precedence |
-| `spd / acc` | Servo speed/acceleration register values. Zero is model-specific and does not necessarily mean stop; use nonzero HLS speed |
-| `time` | SCS movement time in milliseconds; priority versus speed follows the device protocol. time=0,spd=0 is not a stop command |
-| `state` | Servo torque:0 off,1 enabled. Support loads before disabling |
-| `cl / tor` | HLS single-axis current limit / per-axis synchronized limit array; register values, not directly amperes |
-| `idn` | Number of synchronized devices; every array must have exactly this many elements with count1–16; the full command must also fit255 bytes |
-| `id[] / pos[] / spd[] / acc[] / tor[]` | Matching indices describe one axis. Simplified sync commands omit speed/acceleration and offer fewer controls |
-| `mid / ang / rad` | SCS reference count / target degrees / target radians, using T=102 conversion settings; their spd fields are degrees/s and radians/s respectively |
-| `move` | T=109/112/115:1 starts movement,0 defers until T=118 |
-| `steps / angle` | T=102: at least512 counts,90–360 degrees of travel; used for servo coordinate conversion |
-| `set` | T=200 takes `[LED index,r,g,b]`; T=201 takes `[r,g,b]`. For compatible legacy LED controllers, not the T=712 color convention |
-| `line / text / update` | OLED line1–4, ASCII text, refresh0/1. T=203 refreshes; T=204 updates l1…l4 together |
-| `num` | Legacy Node LED count/refresh scope, per device protocol. Prefer T=712 for new Node applications |
-| `freq / duration` | Buzzer Hz and milliseconds; duration=0 does not mean a continuous tone |
-| `ang[] / rad[] / pos[]` | Four arm joint angles, radians or zero counts; order: base, shoulder, elbow, gripper |
-| `xyzg` | Arm `[x,y,z,g]`, position in mm and gripper angle in degrees; workspace depends on matching geometry |
-| `rbzg` | Arm `[r,b,z,g]`, r/z in mm, base b and gripper g in degrees |
-| `spd / br` (arm) | Smooth-motion parameter and base interpolation ratio; not raw servo speed units. Use matching arm configuration |
-| `flag / hz` | T=145 periodic arm feedback0/1 and frequency; unrelated to T=740 onboard IMU readings |
-| `flag / axis / delta` | T=146 continuous-motion enable0/1, preset coordinate axis and increment; only for the matching arm application |
-
-Scan with T=700, read model-specific feedback, then try low-speed movement within limits. TTL and servo RS485 share IO4/IO5 baud and data; they are not separate UARTs. External CAN/RS485 uses IO13/IO14 and requires both the correct selector position and matching program.
-
-### Synchronized servo example
-
-Give two STS/SMS servos different IDs and verify travel limits. Read each with T=15 first, then send:
-
-```json
-{"T":16,"id":[1,2],"idn":2,"pos":[2047,2100],"spd":[100,100],"acc":[10,10]}
-```
-
-To measure motion of the board itself, send `{"T":740}`. It reads the onboard QMI8658A, not an external TTL IMU.
-
 ## Requests and replies
 
 Replies below are illustrative. Read HTTP replies through GET /api/result or receive WebSocket messages.

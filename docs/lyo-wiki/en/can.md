@@ -57,7 +57,7 @@ Native SocketCan is Linux-only. Slcan works over a serial adapter on supported d
 
 ## Encode control and heartbeat
 
-Full op0–12 table, byte scales, bounds and feedback layout: [CAN command set](api.md#complete-chassis-can-command-set).
+Full op0–12 table, byte scales, bounds and feedback layout: [CAN frame reference](#can-frame-reference).
 
 ```text
 ID = 0x18EF0000 | node<<8 | op
@@ -70,3 +70,41 @@ Node1/seq42, v0.1m/s,w0,a0.2m/s², soft stop: ID18EF0184 and `2A 00 64 00 00 00 
 While disabled, set3s timeout with ID18EF018C, data `2B 00 B8 0B 00 00 00 00`. For heartbeat use op10 (e.g.18EF018A) with a new sequence and zero remaining bytes. Default timeout3s; use a bounded control loop, typically100ms. Position tasks/soft stop/hold need updates too. Queries do not renew it. Do not keep stale navigation targets alive using an independent heartbeat thread.
 
 A hard stop uses op0 and zero payload after sequence. ACK only means received; confirm state and actual stopping. The SDK does not retry uncertain motion. CAN status omits temperatures, tilt and full JSON state; use USB/HTTP/WS when those fields are needed. current_raw is not amperes and current_valid must be checked.
+
+## CAN frame and byte reference {#can-frame-reference}
+
+Classic CAN2.0B,500kbit/s,29-bit extended data frames, DLC exactly8; no RTR or CAN FD. Request ID=`0x18EF0000 | node<<8 | op`. op bit7 selects reliable FIFO. bytes0–1 are uint16 sequence, little endian. All multi-byte fields below are little endian.
+
+|op low7bits|T|bytes2..7|
+|---|---|---|
+|0|800|zero|
+|1|801|byte2 enable bool, rest0|
+|2|802|i16 left×100rpm, i16 right×100rpm, u8 acceleration, u8 flags|
+|3|803|i16 left mm/s, i16 right mm/s, acceleration, flags|
+|4|804|i16 v mm/s, i16 w mrad/s, acceleration, flags|
+|5|805|i16 distance mm, i16 speed mm/s, acceleration, flags|
+|6|806|i16 angle×100degrees, i16 speed mm/s, acceleration, flags|
+|7|807|u16 brightness0..1000, rest0|
+|8|808|zero; status|
+|9|809|u8 node, u8 max_speed in0.002m/s, u8 min_duty%, u8 timeout in10ms, u16 current|
+|10|810|zero; heartbeat|
+|11|811|byte2 hold bool, rest0|
+|12|809|u16 timeout_ms, rest0; supports100..60000ms|
+
+For op2–6, flags bit7=1 selects physical acceleration in0.01m/s² (byte6=1..254), bit0 selects soft stopping; bits1–6 must be0. flags0 preserves legacy register acceleration. Distance range is−32.768..32.767m; angle−327.68..327.67degrees. Legacy op9 timeout cannot exceed2550ms; use op12 for3seconds. Its byte layout is unchanged.
+
+ACK ID=`0x18EE0000 | node<<8 | op low7bits`, DLC3: seq u16, code u8 (0 success,1 reject). op0 only acknowledges receipt. op12 replies as12.
+
+op8 also returns three DLC8 fragments, each starting with seq u16:
+
+|ID|bytes2..7|
+|---|---|
+|0x18EDnn00|ready,enabled,ID1 valid,ID2 valid,ID1 voltage×10,light%|
+|0x18EDnn01|i16 ID1 mm/s,i16 ID2 mm/s,ID1 status,ID2 status|
+|0x18EDnn02|i16 ID1 current_raw,i16 ID2 current_raw,ID1 current_valid,ID2 current_valid|
+
+Collect matching node/seq ACK and all fragments in any order. CAN does not include JSON temperature, tilt, configuration or state name. SDK1.0.0 requires the third fragment and times out against older firmware. Ignore unrelated frames.
+
+Example node1/seq42/v0.1/w0/a0.2/soft/reliable: ID18EF0184, data `2A 00 64 00 00 00 14 81`. Set3000ms while disabled: ID18EF018C, data `2B 00 B8 0B 00 00 00 00`.
+
+The PlatformIO project identifier is `lyo-d42`; the display name is Lyo-D42. Current settings are saved to boot.mission; NVS settings and migration are not supported.
