@@ -4,13 +4,13 @@
 
 第一次调用先看 [JSON 接口使用指南](api.md)，其中说明发送方式、高频槽、可靠槽和结果读取。
 
-外接设备示例使用 ID3 / ID4，按实际设备修改；ID1、ID2 是底盘车轮，0 / 254 广播写入受保护。Node、舵机及外接 UI 模块需另行连接。
+外接设备示例使用 ID3 / ID4，按实际设备修改；ID42、ID41 是底盘车轮，0 / 254 广播写入受保护。Node、舵机及外接 UI 模块需另行连接。
 
 运动示例会使设备动作；配置和改 ID 示例会更改设备。复制后核对目标和参数再发送。
 
 ## 底盘运动、驻坡与射灯 {#chassis}
 
-底盘轮速上限 **0.32 m/s**。连续速度用高频槽；定距、定角和配置用可靠槽。T800 强制停止绕过排队，不等待执行 ACK。
+底盘最高轮速 **0.50 m/s**。连续速度用高频槽；定距、定角和配置用可靠槽。T800 强制停止绕过排队，不等待执行 ACK。
 
 ??? example "T800 · 停车停用"
 
@@ -58,7 +58,7 @@
     {"T":805,"distance":0.1,"speed":0.03,"reliable":true,"accel_mps2":0.2}
     ```
 
-    从静止开始相对运动，速度0.005..max_speed且不超过0.32m/s。accel_mps2为0.01–5m/s²，换算到驱动原生加速度；运动中持续T810心跳。
+    从静止开始相对运动，速度0.005..max_speed且不超过0.50m/s（需先提高配置上限）。accel_mps2为0.01–5m/s²，换算到驱动原生加速度；运动中持续T810心跳。
 
 ??? example "T806 · 原地旋转"
 
@@ -66,7 +66,7 @@
     {"T":806,"degrees":90,"speed":0.03,"reliable":true,"accel_mps2":0.2}
     ```
 
-    从静止开始相对运动，速度0.005..max_speed且不超过0.32m/s。accel_mps2为0.01–5m/s²，换算到驱动原生加速度；运动中持续T810心跳。
+    从静止开始相对运动，速度0.005..max_speed且不超过0.50m/s（需先提高配置上限）。accel_mps2为0.01–5m/s²，换算到驱动原生加速度；运动中持续T810心跳。
 
 ??? example "T807 · 射灯"
 
@@ -87,10 +87,10 @@
 ??? example "T809 · 底盘配置"
 
     ```json
-    {"T":809,"can_id":1,"max_speed":0.32,"min_duty":0.1,"timeout_ms":3000,"current":200,"reliable":true}
+    {"T":809,"can_id":1,"max_speed":0.5,"min_duty":0.1,"timeout_ms":3000,"current":200,"reliable":true}
     ```
 
-    停用时保存指定字段。max_speed上限0.32m/s；timeout_ms为100–60000，默认3000。
+    停用时保存指定字段。max_speed上限及默认值0.50m/s；timeout_ms为100–60000，默认3000。
 
 ??? example "T810 · 心跳"
 
@@ -174,7 +174,7 @@
     {"T":418,"enable":false,"reliable":true}
     ```
 
-    保存蜂鸣开关；Lyo-D42 无独立蜂鸣器，不发声；为 RoboCore S3 移植保留。
+    保存蜂鸣开关；Lyo-D42 无独立蜂鸣器，不发声。
 
 ??? example "T419 · 发送 ESP-NOW 聊天消息"
 
@@ -223,10 +223,10 @@
 ??? example "T400 · 设置 Wi-Fi"
 
     ```json
-    {"T":400,"mode":1,"ap_ssid":"LYgion","ap_password":"12345678","channel":1,"sta_ssid":"ssid","sta_password":"password","reliable":true}
+    {"T":400,"mode":1,"ap_ssid":"LYgion","ap_password":"12345678","sta_ssid":"ssid","sta_password":"password","reliable":true}
     ```
 
-    mode=0 关闭 Wi-Fi，1 开启 AP+STA。STA 后台连接，失败仍保留配置；GET /api/info 查询状态和 IP。路由器须支持 2.4 GHz。
+    SSID/密码保存在 boot.mission，重启后自动选择信道。旧 channel 忽略。mode=0 关闭无线；附加 runtime:true 仅本次运行关闭。
 
 ??? example "T401 · 读取 Wi-Fi 配置"
 
@@ -875,10 +875,10 @@
 ??? example "T501 · 发送 CAN 帧"
 
     ```json
-    {"T":501,"id":291,"ext":0,"data":[17,34,51],"reliable":true}
+    {"T":501,"id":291,"ext":false,"data":[17,34,51],"reliable":true}
     ```
 
-    CAN 档；id 为标识符，ext=0 标准帧/1 扩展帧，data 最多 8 个 0–255 字节；默认 500 kbps。
+    CAN 2.0A 标准数据帧，500 kbit/s；id 为 0–2047，ext 省略或为 0/false，data 为 0–8 个 0–255 字节。发送成功仅表示本地驱动接受，不代表外设执行。
 
 ??? example "T399 · 清空文件系统"
 

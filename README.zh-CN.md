@@ -2,59 +2,88 @@
 
 [English](README.md) | **简体中文**
 
-ESP32-S3 移动机器人平台 · 固件 1.0.0
+Lyo-D42 是基于 ESP32-S3 的双步进差速移动底盘，提供网页驾驶、USB CDC、UART、HTTP、WebSocket、CAN 和 Python / Rust SDK。
 
-ESP32-S3 双步进移动底盘固件，含中英文可切换网页、USB CDC、UART0、HTTP、WebSocket、CAN 控制，以及 Python / Rust 上位机 SDK。
+**固件 1.0.0** · **最高速度 0.50 m/s** · **减速比 3.7**
 
-## 快速入口
 
-- [完整 JSON / CAN 指令集](docs/LYO_D42_API.md)
-- [USB CDC / UART 教程](docs/LYO_D42_USB_CDC.md) · [CAN 教程](docs/LYO_D42_CAN.md)
-- [Python SDK 与例程](sdk/python/README.md) · [Rust SDK 与例程](sdk/rust/README.md)
-- [构建与发布](docs/RELEASING.md) · [验证记录](docs/RELEASE_VALIDATION.md) · [实机验收](docs/LYO_D42_VALIDATION.md)
-- [English](README.md) · [贡献约定](AGENTS.md) · [上游来源](docs/UPSTREAM.md)
+上位机开发优先从 [直接 JSON 例程](examples/python/README.zh-CN.md) 开始：USB CDC 只需 pyserial，本地 WS 使用标准库，均无需底盘 SDK。
 
-## 当前行为
+## 功能
 
-- 硬上限 **0.32m/s**，网页、固件和SDK一致；驱动寄存器向下限制到489，量化后不超限。
-- 速度同时携带 `accel_mps2`，单位m/s²；柔性停止按指定加速度减速。强制停止/故障/心跳超时不等待渐停。
-- 自动驻坡开启仍可驾驶，停下后电流参数60保持；关闭后停转释放输出并读回确认，失败重试。
-- 默认心跳3秒，可用T809或网页设置改为100..60000ms，重启保留。状态查询不续期，定距和渐停也需要心跳。
-- wheel反馈包含速度、电压、温度及可选电流raw/valid。电流原始值不是校准后的安培。
-- 姿态仅使用重力倾角；模型坐标先绕 Z 正方向旋转 90°，再绕旋转后的 X 轴旋转 180°，驾驶页与 IMU 调试页均不计算或显示航向。
-- OLED从缓存读取电池电压；空闲且控制通信安静1秒后后台刷新，之后最多每60秒一次，繁忙则顺延，不占用主命令循环。
+- 网页支持中英文切换、摇杆和键盘驾驶；加速度范围 0.01–1 m/s²，射灯亮度每档 20%。
+- 支持左右轮速度、车体线速度/角速度、定距和定角控制。
+- 柔性停止按设定加速度减速；T800、故障和通信超时直接停车。
+- 自动驻坡允许正常驾驶，停止后保持位置；关闭驻坡后停车释放输出。
+- 提供轮速、电压、驱动器温度、可选原始电流以及横滚/俯仰反馈。
+- ESP-NOW 支持对端管理、文字消息及按 MAC 授权的 JSON 控制。
+- 参数保存在 boot.mission，可从网页导入、导出。升级保留已保存的限速等配置。
 
-## 硬件
+默认及最高轮速为 **0.50 m/s**，可用 T809 设置更低限速。通用运动心跳默认 3 秒，可配置；网页实时控制另有独立的 500 ms 失联停车保护。查询状态不会续期运动心跳，上电和故障恢复不会自动运动。
 
-左轮ID1正转向前，右轮ID2电机负转向前；公开API左右轮均以前进为正。轮距159mm，轮径69mm，减速比5.1818181818182，电机3200微步/圈。TTL驱动总线UART1 TX4/RX5、1Mbps。CAN TX14/RX13、500kbit/s并将物理拨动开关选到CAN。OLED128×32，SDA6/SCL7；GPIO21射灯。主程序不依赖TTL Node或遥控器。
+## 快速开始
 
-Type-C USB是原生CDC上位机端口；Type-C UART用于下载及UART0 JSON，UART0为1Mbps且需T604打开回复。总线电源触点为电池电压，按硬件标注核对接线。
+1. 核对供电极性与电机接线，首次调试时架空驱动轮。USB 供电不能驱动电机。
+2. 连接默认 Wi-Fi **Robot**，密码 **12345678**；已有网络配置以保存值为准。
+3. 浏览器打开 **http://192.168.4.1**，检查左轮 **ID42**、右轮 **ID41** 的反馈。
+4. 选择较低速度和加速度，按住摇杆、W/A/S/D 或方向键驾驶，松开停止；空格键强制停车。
+5. 确认方向、停车与失联保护后，在地面使用。
 
-## 构建、连接与例程
+自动驻坡打开时，停车后保持位置；关闭时释放电机输出。关闭或离开控制页面会释放控制权。可选 OLED 在空闲时读取缓存电压并刷新，不占用实时控制循环。
 
-```powershell
-# Regenerate after changing web sources, then build:
-python tools/embed_web.py
-pio run
+## 硬件与接口
+
+| 项目 | 参数 |
+| --- | --- |
+| 控制器 | ESP32-S3，8 MB Flash / 8 MB OPI PSRAM |
+| 轮径 / 轮距 | 69 mm / 159 mm |
+| 电机 / 减速器 | 3200 微步/电机圈，减速比 3.7 |
+| 驱动器 | 左 ID42，正值前进；右 ID41，负值前进 |
+| 电机总线 | UART1 TX4 / RX5，1 Mbps |
+| USB CDC | 原生 Type-C USB 上位机接口 |
+| 主机 UART | Type-C UART，UART0 JSON，1 Mbps；T604 开启回复 |
+| CAN | TX14 / RX13，CAN 2.0A 标准帧，500 kbit/s，物理开关置于 CAN |
+| OLED | 可选 128×32，SDA6 / SCL7 |
+| 射灯 | GPIO21 PWM |
+
+公开 API 中左右轮均以前进为正，固件完成安装方向换算。总线电源触点输出电池电压，扩展设备需匹配电源与接口标注。
+
+## 上位机 SDK
+
+[简洁 Python 例程：USB CDC / WS](examples/python/README.zh-CN.md)
+
+[二次开发示例导航](examples/README.zh-CN.md)
+
+```sh
 python -m pip install "./sdk/python[all]"
 python sdk/python/examples/control.py usb COM7
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- http http://192.168.4.1
+cargo run --locked --manifest-path sdk/rust/Cargo.toml --example control -- http http://192.168.4.1
 ```
 
-示例默认只读；明确添加`--drive`才以0.03m/s执行1秒演示并停车。不要让独立后台心跳无限延续失效应用的旧速度。
+将 COM7 换成实际端口。示例默认只查询状态；添加 `--drive` 才执行 0.03 m/s、1 秒的运动演示并停车。保持一个活动控制源，运动更新应来自当前有效输入；定距、减速和驻坡也需要心跳。
 
-默认Wi-Fi为Robot / 12345678，打开http://192.168.4.1；右上角切换语言。松手按柔性停止/驻坡设置处理；空格、失焦、离开页面请求强制停用。固件上电和故障恢复不会自动运动。
+## 文档
 
-T800没有JSON执行ACK；HTTP202仅确认入队，需匹配rid执行结果。CAN有ACK及状态帧，详见协议。定距/定角使用驱动位置模式，长距离分段，不能代替地面定位。
+- [JSON / CAN API](docs/lyo-wiki/zh/api.md) · [完整指令参考](docs/lyo-wiki/zh/json-reference.md)
+- [USB CDC / UART](docs/LYO_D42_USB_CDC.md) · [CAN](docs/LYO_D42_CAN.md) · [Wi-Fi](docs/LYO_D42_WIFI.md)
+- [Python SDK](sdk/python/README.md) · [Rust SDK](sdk/rust/README.md)
+- [构建与发布](docs/RELEASING.md) · [验证记录](docs/RELEASE_VALIDATION.md)
 
-## 发布状态
+HTTP 202 表示指令已入队，执行结果按 `rid` 匹配；JSON T800 没有执行 ACK。电流反馈为寄存器原始值，不是校准后的安培。定距/定角依据电机步数，地面精度需要标定。
 
-本目录提供1.0.0 最终软件版源码、可复现打包工具和测试；**主机模拟与编译不等于实机验收**。未验证的电流寄存器支持、噪声、实际减速、断线停车和长时间温升应在实机验收表中记录。发布包标记hardware_validated=false。原始步进调试输出不享有底盘API的相同看门狗，调试后主动关闭。
+## 构建与固件下载
 
-许可及来源见[LICENSE](LICENSE)和各库随附许可。继承的RoboCore示例/工具保留作参考，不作为Lyo-D42协议规范；本产品发布使用tools/package_release.py，不使用旧RoboCore发布脚本。
+在 PlatformIO 打开项目，使用 `esp32-s3-devkitc-1-n8r8` 环境：
 
-产品名称为 `Lyo-D42`，项目标识为 `lyo-d42`。应用配置只保存在 boot.mission；不读取、写入或迁移旧 NVS，不提供旧版配置兼容。工作目录可自行命名，不影响产品标识。
+```sh
+python tools/embed_web.py
+pio run
+```
 
-## Windows 固件下载工具
+修改网页源文件后先重新生成嵌入页面。发行包使用 `python tools/package_download_tool.py` 和 `python tools/package_release.py` 构建，包含固件、源码、Windows 下载工具、两个 SDK 及 SHA256 校验清单。
 
-使用 1.0.0 的下载工具 ZIP，完整解压后运行 `Start_Download_Tool.bat`，无需安装 Python。工具先校验文件，再由用户选择端口并点击烧录；不会自动烧录。四镜像包含 OTA 初始化，默认在分区一致时保留 mission，另有明确确认的整片擦除选项。[使用说明](tools/download_tool/README.zh-CN.md)。应用配置只存 boot.mission，不读取或迁移旧 NVS。
+Windows 下载工具完整解压后运行 `Start_Download_Tool.bat`，无需安装 Python。工具校验镜像并由用户选择端口、启动烧录。分区一致时普通更新保留配置，恢复出厂选项擦除全部 Flash。[下载工具说明](tools/download_tool/README.zh-CN.md)。独立应用镜像 `firmware.bin` 的写入地址为 **0x10000**。
+
+## 许可
+
+许可与版权声明见 [LICENSE](LICENSE)、[LICENSE-AGPL](LICENSE-AGPL) 和各依赖随附文件。第三方来源记录见 [UPSTREAM](docs/UPSTREAM.md)。

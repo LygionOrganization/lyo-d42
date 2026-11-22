@@ -4,6 +4,7 @@
 #include <atomic>
 #include <mutex>
 #include "ChassisMath.h"
+#include "WebControl.h"
 
 class LyoD42 {
  public:
@@ -14,10 +15,11 @@ class LyoD42 {
   bool handle(const JsonDocument& in,JsonDocument& out,uint32_t received);
   void snapshot(JsonDocument& out);
   bool idleDisplaySnapshot(float& batteryVoltage);
-  void requestStop() { urgentStop_.store(true); }
+  void requestStop() { WebControl::revoke(); urgentStop_.store(true); }
   uint8_t canId() const { return canId_.load(); }
  private:
   void tick();
+  uint32_t webOwner_=0;
   bool torque_[2]={false,false};
   void stop(const char* reason,bool disable=true);
   bool setMode(uint8_t mode);
@@ -43,6 +45,9 @@ class LyoD42 {
   bool readFeedback();
   bool (*persistSettings_)(const JsonDocument&) = nullptr;
   std::mutex mutex_;
+  std::mutex lightMutex_;
+  void applyLightLocked();
+  int lastDuty_ = -1;
   TTLSDClass driver_;
   std::atomic<bool> urgentStop_{false};
   std::atomic<uint8_t> canId_{1};
@@ -57,7 +62,7 @@ class LyoD42 {
   double left_=0,right_=0,remaining_=0,segmentDistance_=0,moveSpeed_=0.05;
   int leftSign_=1,rightSign_=1;
   std::atomic<uint32_t> noticeUntil_{0};
-  double maxSpeed_=lyo_d42::maxSpeed,light_=0,minDuty_=0.10;
+  double maxSpeed_=lyo_d42::defaultSpeed,light_=0,minDuty_=0.10;
   uint16_t current_=200,timeout_=3000;
   uint8_t acc_=15;
   const char* state_="starting";

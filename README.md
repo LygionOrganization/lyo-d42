@@ -4,38 +4,45 @@
 
 An ESP32-S3 differential-drive mobile robot platform with two stepper motors, a browser control panel, and Python and Rust SDKs.
 
-**Firmware 1.0.0** · **0.32 m/s wheel speed limit** · **USB CDC / UART / HTTP / WebSocket / CAN**
+**Firmware 1.0.0** · **0.50 m/s maximum wheel speed** · **USB CDC / UART / HTTP / WebSocket / CAN**
 
 [Quick start](#quick-start) · [Host SDKs](#host-sdks) · [Documentation](#documentation) · [Build](#build-from-source)
+
+
+For host development, start with [direct JSON examples](examples/python/README.md): USB CDC requires only pyserial, local WS uses the standard library, and both need no chassis SDK.
 
 ## Features
 
 | Capability | Behavior |
 |---|---|
 | ESP-NOW | Local text chat, peer selection, receive notices and explicit MAC-based JSON authorization |
-| Settings | boot.mission only; no old NVS migration; export/import in the Web UI |
+| Settings | Persistent settings with Web UI export/import |
 | Web driving | Joystick and keyboard control; switch between English and Chinese |
 | Motion control | Wheel or body velocity, relative distance and rotation; explicit acceleration in m/s² |
 | Soft stopping | Optional deceleration using the selected acceleration |
 | Automatic hill hold | Drive normally, then hold at current register 60 after stopping; release torque when disabled |
-| Communication watchdog | Default 3 seconds; configurable from the API or web settings |
+| Communication watchdog | Default 3 seconds; web driving also has an independent 500 ms timeout |
 | Feedback | Wheel speed, battery voltage, driver temperatures and optional raw current |
 | Tilt | Gravity-only Roll/Pitch with an intrinsic Z +90°, then rotated-X +180° mounting correction; no heading estimate |
 | Lighting and display | Spotlight PWM starts at 10%; OLED voltage refreshes only during quiet idle periods |
 
-All chassis motion interfaces enforce the **0.32 m/s** wheel limit. Faults, watchdog expiry and T800 bypass soft stopping. Startup and fault recovery never resume an old motion command.
+All chassis motion interfaces enforce the configured wheel speed limit, up to **0.50 m/s**. Faults, watchdog expiry and T800 bypass soft stopping. Startup and fault recovery never resume an old motion command.
 
 ## Quick start
 
 1. Raise the drive wheels and check power polarity and motor wiring. USB power alone does not power the motors.
 2. Connect to Wi-Fi **Robot**, password **12345678**, unless saved settings differ.
-3. Open **http://192.168.4.1** and check feedback from left driver **ID1** and right driver **ID2**.
+3. Open **http://192.168.4.1** and check feedback from left driver **ID42** and right driver **ID41**.
 4. Select a low speed and acceleration. Hold the joystick, W/A/S/D or arrow keys to drive; release to stop. Space requests a hard stop.
 5. Verify direction, stopping and connection-loss behavior before testing on the floor.
 
 Use the top-right language button to switch the interface. Auto hill hold permits driving and holds after stopping. With it off, stopping releases torque. The optional OLED reads cached voltage and refreshes at most once per minute after its first idle refresh; active control postpones refreshes.
 
 ## Host SDKs
+
+[Simple Python examples: USB CDC / WebSocket](examples/python/README.md)
+
+[Development examples](examples/README.md)
 
 Both SDKs support USB CDC, UART0, HTTP, WebSocket and CAN. Examples **read state by default**. Add `--drive` only to request the bounded one-second demonstration at 0.03 m/s.
 
@@ -77,11 +84,11 @@ Use one active controller. Send acceleration with each target and keep updates t
 |---|---|
 | Controller | ESP32-S3, 8 MB Flash / 8 MB OPI PSRAM |
 | Wheels | 69 mm diameter; 159 mm track |
-| Drive | 3200 microsteps per motor revolution; gearbox ratio 5.1818181818182 |
-| Motor bus | UART1 TX4 / RX5, 1 Mbps; left ID1, right ID2 |
+| Drive | 3200 microsteps per motor revolution; gearbox ratio 3.7 |
+| Motor bus | UART1 TX4 / RX5, 1 Mbps; left ID42, right ID41 |
 | Native USB | Type-C USB: USB CDC host communication |
 | Host UART | Type-C UART: UART0 JSON at 1 Mbps; enable replies with T604 |
-| CAN | 500 kbit/s, classic extended frames; TX14 / RX13; physical switch set to CAN |
+| CAN | 500 kbit/s, CAN 2.0A, 11-bit standard frames; TX14 / RX13; physical switch set to CAN |
 | OLED | Optional 128 × 32 display, I²C SDA6 / SCL7 |
 | Spotlight | GPIO21 PWM |
 
@@ -118,15 +125,13 @@ python tools/package_release.py
 
 Packaging creates the portable Windows download tool, source, firmware, Python SDK and Rust SDK ZIPs plus a SHA256 manifest under `.pio/releases/1.0.0/`. It does not flash hardware or publish remotely. Application-only `firmware.bin` belongs at **0x10000**, not 0x0; use the firmware package's offset manifest.
 
-## Project status
+## Validation and licensing
 
-This is the 1.0.0 final software release, verified with firmware builds, host regression tests, SDK tests and browser checks. See the [validation record](docs/RELEASE_VALIDATION.md) for the exact scope. Electrical behavior, motor noise, temperature, braking distance and hill-hold capability still require hardware acceptance; packages retain `hardware_validated: false`.
+The 0.50 m/s operating speed has been confirmed on hardware by the product owner. Software checks and the scope of additional hardware acceptance are recorded in [validation](docs/RELEASE_VALIDATION.md).
 
-The display name is **Lyo-D42** and the project identifier is **lyo-d42**. Application settings use boot.mission exclusively. Old NVS settings are not read or migrated. Raw stepper debugging is separate from the chassis watchdog and requires explicit output disable.
+Application settings are stored in boot.mission. Raw stepper debugging requires explicit output disable after use.
 
-## License and attribution
-
-The project's [GPLv3 license](LICENSE) is retained alongside the inherited RoboCore [AGPLv3 license](LICENSE-AGPL). Individual libraries retain their own notices. See [upstream provenance](docs/UPSTREAM.md) for the source revision and scope. Inherited generic examples are references, not the Lyo-D42 protocol specification.
+License and copyright notices are provided in [LICENSE](LICENSE), [LICENSE-AGPL](LICENSE-AGPL) and each dependency's accompanying files. Third-party source provenance is recorded in [UPSTREAM](docs/UPSTREAM.md).
 
 ## Windows firmware download tool
 

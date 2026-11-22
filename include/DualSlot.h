@@ -8,11 +8,15 @@ class DualSlot {
  public:
   struct Item { char json[256]{}; uint32_t received=0; };
   bool push(const char* json, uint32_t now, bool reliable) {
-    if (!json || std::strlen(json)>255) return false;
-    Item item; std::strcpy(item.json,json); item.received=now;
-    if (!reliable) { fast_=item; fastPending_=true; return true; }
-    if (count_==8) return false;
-    queue_[(head_+count_)%8]=item; ++count_; return true;
+    if (!json || (reliable && count_ == 8)) return false;
+    const size_t length = std::strlen(json);
+    if (length >= sizeof(fast_.json)) return false;
+    Item& slot = reliable ? queue_[(head_ + count_) % 8] : fast_;
+    std::memcpy(slot.json, json, length + 1);
+    slot.received = now;
+    if (reliable) ++count_;
+    else fastPending_ = true;
+    return true;
   }
   bool pop(Item& item) {
     if (count_ && (!fastPending_ || preferReliable_)) {

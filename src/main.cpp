@@ -24,6 +24,7 @@
 #include "BusDevices.h"
 #include "MissionStorage.h"
 #include "BootSettings.h"
+#include "WifiSettings.h"
 #include "SyncCommandValidation.h"
 #ifdef DEV_TYPE_LINKARM_LT
 #include "Arm_page.h"
@@ -38,12 +39,6 @@ thread_local bool replayingBoot=false;
 thread_local uint32_t commandReceived=0;
 thread_local bool commandTimestampValid=false;
 JsonDocument jsonFeedback;
-/*
-Declare USBSerial as an instance of USBCDC
-Serial is used for USB CDC communication
-Serial0 is used for UART communication
-*/
-// USBCDC USBSerial;
 String outputString;
 JointsCtrl jointsCtrl;
 FilesCtrl filesCtrl;
@@ -65,18 +60,20 @@ bool applyWifiSettings(const JsonDocument& in,JsonDocument& out,bool persist) {
   const int mode=in["mode"]|-1;
   String ap=in["ap_ssid"]|"",pass=in["ap_password"]|"";
   String ssid=in["sta_ssid"]|"",password=in["sta_password"]|"";
-  const int channel=in["channel"]|1;
-  if(!in["mode"].is<int>() || (mode!=0&&mode!=1) ||
-     (mode==1&&(ap.length()<1||ap.length()>32||pass.length()<8||pass.length()>63||ssid.length()>32||password.length()>63||channel<1||channel>13))) {
+  const int channel=1; // Legacy channel is deliberately ignored.
+  if(!validWifiSettings(in)) {
     out["ok"]=false;out["error"]="invalid_wifi_settings";return false;
   }
   JsonDocument config;config["T"]=400;config["mode"]=mode;config["ap_ssid"]=ap;config["ap_password"]=pass;
-  config["channel"]=channel;config["sta_ssid"]=ssid;config["sta_password"]=password;
+  config["sta_ssid"]=ssid;config["sta_password"]=password;
+  if(in["runtime"]==true)persist=false;
   if(persist && !saveBootDocument(config)){out["ok"]=false;out["error"]="wifi_config_save_failed_settings_unchanged";return false;}
   if(persist)out["saved"]=true;
+  if(mode==1 && !replayingBoot && persist) {out["ok"]=true;out["reboot_required"]=true;return true;}
+  if(mode==0)WebControl::revoke();
   const bool applied=wireless.setWifiMode(mode,ap,pass,channel,ssid,password);
-  out["ok"]=mode==0||applied;
-  if(mode==1&&!applied)out["error"]="ap_start_failed";
+  out["ok"]=applied;
+  if(!applied)out["error"]="wifi_request_queue_unavailable";
   out["sta_state"]=wireless.getSTAState();out["sta_ip"]=wireless.getSTAIP();
   return out["ok"].as<bool>();
 }
@@ -114,7 +111,20 @@ SemaphoreHandle_t resultMutex;
 String latestResult = "{}";
 
 #define CMD_MAX_LEN 256
-#define CMD_QUEUE_LEN 1 // xQueueOverwrite requires exactly one pending item.
+// Descriptors refer to bytes already queued by USBCDC. RX, loss and disconnect
+// markers travel in FIFO order. Only usbRxTask consumes the driver's byte queue.
+enum class UsbRxKind : uint8_t { data, loss, disconnect };
+struct UsbRxEvent { UsbRxKind kind; size_t length; uint32_t received; };
+QueueHandle_t usbRxEvents = nullptr;
+std::atomic<uint32_t> usbRxLostBytes{0};
+void usbRxTask(void*);
+uint32_t bootId;
+void addRxHealth(JsonDocument& out) {
+  out["boot_id"] = bootId;
+  out["uptime_ms"] = millis();
+  out["reset_reason"] = int(esp_reset_reason());
+  out["usb_rx_lost_bytes"] = usbRxLostBytes.load();
+}
 
 std::atomic<bool> breakloop{false};
 std::atomic<bool> missionRunning{false};
@@ -146,6 +156,7 @@ double rbzgIK[JOINTS_NUM + 1];
 void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput);
 void addJsonCmd2Queue(const char* jsonString);
 bool submitJsonCommand(const char* jsonString);
+bool enqueueParsedCommand(JsonDocument& command, const char* jsonString, uint32_t received);
 void usbCdcEvent(void*, esp_event_base_t, int32_t, void*);
 void relativeStepsCtrl(int j0, int j1, int j2, int j3);
 void runMission(String missionName, int intervalTime, int loopTimes);
@@ -222,13 +233,31 @@ void buttonBuzzer() {} // GPIO21 belongs exclusively to the Lyo-D42 spotlight.
 // websocket & http
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
+WebControl::Owner webOwner;
+constexpr uint32_t httpClientId=UINT32_MAX;
+WebControl::Sequence webSequence; // AsyncTCP serializes websocket callbacks.
+bool submitWebCommand(JsonDocument& cmd, uint32_t client, const char** rejection=nullptr) {
+  const auto reject=[&](const char* reason){if(rejection)*rejection=reason;++WebControl::dropped;return false;};
+  const int t=cmd["T"]|-1;
+  cmd.remove("_can");cmd.remove("_web");
+  if(WebControl::motion(t)) {
+    if(webOwner.id!=(client?client:httpClientId) || !cmd["session"].is<uint32_t>() || cmd["session"].as<uint32_t>()!=WebControl::epoch.load())return reject("session");
+    if(!cmd["seq"].is<uint32_t>() || !cmd["stamp"].is<uint32_t>() ||
+       !webSequence.accept(cmd["session"],cmd["seq"],cmd["stamp"],millis()))return reject("stale");
+    webOwner.last=millis();
+    cmd["_web"]=cmd["session"];cmd["_web_at"]=cmd["stamp"];cmd["reliable"]=!(t==802||t==803||t==804||t==810);
+  }
+  cmd.remove("session");cmd.remove("seq");cmd.remove("stamp");
+  char text[256];if(measureJson(cmd)>=sizeof(text))return false;serializeJson(cmd,text,sizeof(text));return enqueueParsedCommand(cmd,text,millis());
+}
 
 #include "Can.h"
 
 void handleWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
                    AwsEventType type, void *arg, uint8_t *data, size_t len) {
   if (type == WS_EVT_CONNECT) {
-    if (ws.count() > 4) { client->close(); return; }
+    if(server->count()>4){client->close(1008,"Too many pages");return;}
+    client->keepAlivePeriod(2); // Transport liveness never renews motion heartbeat.
     JsonDocument jsonFeedback;
     String outputString;
     // feedback after connection
@@ -239,13 +268,34 @@ void handleWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
     serializeJson(jsonFeedback, outputString);
     client->text(outputString);
   }
+  else if(type==WS_EVT_DISCONNECT) {
+    webOwner.release(client->id());
+  }
   else if (type == WS_EVT_DATA) {
     AwsFrameInfo *info = (AwsFrameInfo *)arg;
     if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
       if (len == 0 || len >= CMD_MAX_LEN || memchr(data, '\0', len)) return;
       char cmdBuffer[CMD_MAX_LEN] = {};
       memcpy(cmdBuffer, data, len);
-      addJsonCmd2Queue(cmdBuffer);
+      JsonDocument cmd;if(deserializeJson(cmd,cmdBuffer))return;
+      if(cmd["control"]=="ping") {client->text("{\"control\":\"pong\"}");return;}
+      if(cmd["control"]=="release") {
+        if(cmd["session"]==WebControl::epoch.load())webOwner.release(client->id());return;
+      }
+      if(cmd["control"]=="arm") {
+        if(!webOwner.claim(client->id(),millis())){
+          JsonDocument busy;busy["control"]="busy";busy["nonce"]=cmd["nonce"];
+          String text;serializeJson(busy,text);client->text(text);return;
+        }
+        JsonDocument reply;reply["control"]="armed";reply["session"]=WebControl::epoch.load();reply["seq"]=webSequence.token==WebControl::epoch.load()?webSequence.last:0;reply["now"]=millis();reply["nonce"]=cmd["nonce"];
+        String text;serializeJson(reply,text);client->text(text);return;
+      }
+      const uint32_t token=cmd["session"]|0U;
+      const char* reason="queue";
+      if(!submitWebCommand(cmd,client->id(),&reason)){
+        JsonDocument reply;reply["control"]="rejected";reply["session"]=token;reply["reason"]=reason;
+        String text;serializeJson(reply,text);client->text(text);return;
+      }
     }
   }
 }
@@ -292,6 +342,12 @@ void pushTelemetry() {
 }
 
 void setupHttpRoutes() {
+  server.on("/api/control/claim",HTTP_POST,[](AsyncWebServerRequest* req){
+    webOwner.expire(millis());
+    if(webOwner.id || !webOwner.claim(httpClientId,millis())){req->send(409,"application/json","{\"error\":\"control busy\"}");return;}
+    JsonDocument reply;reply["session"]=webOwner.token;reply["now"]=millis();
+    String body;serializeJson(reply,body);req->send(200,"application/json",body);
+  });
 #ifndef DEV_TYPE_LINKARM_LT
   server.on("/legacy", HTTP_GET, [](AsyncWebServerRequest *req){
     req->redirect("/#json");
@@ -323,10 +379,9 @@ void setupHttpRoutes() {
     jsonFeedback.clear();
     
     jsonFeedback["chip"]   = "ESP32-S3";
-    jsonFeedback["uptime_ms"] = millis();
+    addRxHealth(jsonFeedback);
     jsonFeedback["free_heap"] = ESP.getFreeHeap();
     jsonFeedback["min_free_heap"] = ESP.getMinFreeHeap();
-    jsonFeedback["reset_reason"] = int(esp_reset_reason());
     jsonFeedback["sdk"]    = ESP.getSdkVersion();
     jsonFeedback["fw_ver"] = "lyo-d42-1.0.0";
     jsonFeedback["product"] = "Lyo-D42";
@@ -335,7 +390,10 @@ void setupHttpRoutes() {
     jsonFeedback["imu_present"] = busDevices.imuPresent();
     jsonFeedback["oled_present"] = screenCtrl.present();
     jsonFeedback["mission_running"] = missionRunning.load();
-    jsonFeedback["sta_state"] = wireless.getSTAState();
+    auto net=wireless.networkStatus();
+    jsonFeedback["ap_ssid"]=net.ssid;jsonFeedback["channel"]=net.channel;jsonFeedback["wifi_phase"]=net.phase;jsonFeedback["busy_env"]=net.busy;
+    jsonFeedback["sta_rssi"]=net.staRssi;jsonFeedback["ap_client_rssi"]=net.apRssi;
+    jsonFeedback["sta_state"] = net.state;
     jsonFeedback["sta_ip"] = wireless.getSTAIP();
     jsonFeedback["ap_ip"] = wireless.getAPIP();
     jsonFeedback["sta_ssid"] = WiFi.SSID();
@@ -348,7 +406,9 @@ void setupHttpRoutes() {
 
   // Read-only telemetry: no command queue, serial output or WS broadcast.
   server.on("/api/chassis",HTTP_GET,[](AsyncWebServerRequest* req){
-    JsonDocument result;chassis.snapshot(result);busDevices.chassisTilt(result);String payload;serializeJson(result,payload);
+    JsonDocument result;chassis.snapshot(result);busDevices.chassisTilt(result);addRxHealth(result);
+    auto net=wireless.networkStatus();result["channel"]=net.channel;result["ap_client_rssi"]=net.apRssi;
+    result["web_dropped"]=WebControl::dropped.load();result["web_timeouts"]=WebControl::timeouts.load();result["web_queue_max_ms"]=WebControl::maxQueueMs.load();String payload;serializeJson(result,payload);
     auto* response=req->beginResponse(200,"application/json",payload);
     response->addHeader("Cache-Control","no-store");req->send(response);
   });
@@ -386,7 +446,7 @@ void setupHttpRoutes() {
         req->send(400, "application/json", "{\"accepted\":false,\"error\":\"integer T required\"}");
         return;
       }
-      if(!submitJsonCommand(cmdBuffer)) {req->send(429,"application/json","{\"accepted\":false,\"error\":\"queue full\"}");return;}
+      if(!submitWebCommand(command,0)) {req->send(429,"application/json","{\"accepted\":false,\"error\":\"queue full or invalid control session\"}");return;}
       req->send(202, "application/json", "{\"accepted\":true,\"policy\":\"dual-slot\"}");
     }
   );
@@ -439,6 +499,8 @@ void setup() {
   resultMutex = xSemaphoreCreateMutex();
   configASSERT(resultMutex);
 
+  bootId = esp_random();
+  WebControl::epoch.store(esp_random()|1U);
   ingressReady.store(true);
   pinMode(21,OUTPUT); digitalWrite(21,LOW);
 
@@ -446,10 +508,15 @@ void setup() {
   CanStart();
 
   // fake args, it will be ignored by the USB stack, default baudrate is 12Mbps
-  USBSerial.setRxBufferSize(2048);
-  USBSerial.onEvent(usbCdcEvent);
-  USBSerial.begin(ESP32S3_BAUD_RATE);
-  USBSerial.setTxTimeoutMs(0);
+  nativeCdc().setRxBufferSize(2048);
+  usbRxEvents = xQueueCreate(16, sizeof(UsbRxEvent));
+  if (usbRxEvents && xTaskCreatePinnedToCore(usbRxTask, "usb-json-rx", 6144, nullptr, 2, nullptr, 1) == pdPASS) {
+    nativeCdc().onEvent(usbCdcEvent);
+  } else {
+    log_e("USB command receiver unavailable");
+  }
+  nativeCdc().begin(ESP32S3_BAUD_RATE);
+  nativeCdc().setTxTimeoutMs(0);
   USB.begin();
   msg("ESP32-S3 USB CDC DONE!");
 
@@ -476,7 +543,7 @@ void setup() {
     std::string chassisDefault;serializeJson(config,chassisDefault);
     MissionStorage storage;
     const bool initialized=BootSettings::defaults(storage,{
-      R"({"T":400,"mode":1,"ap_ssid":"Robot","ap_password":"12345678","channel":1,"sta_ssid":"","sta_password":""})",
+      R"({"T":400,"mode":1,"ap_ssid":"Robot","ap_password":"12345678","sta_ssid":"","sta_password":""})",
       R"({"T":411,"mode":1})",R"({"T":416,"enable":false,"allow_all":false,"macs":[]})",
       R"({"T":417,"enable":false})",R"({"T":418,"enable":false})",chassisDefault});
     bootRestoreOk=restoreBootSettings()&&initialized;
@@ -594,7 +661,8 @@ void setup() {
 #endif
 
   setupHttpRoutes();
-  server.begin();
+  // AsyncTCP requires initialized lwIP; the radio worker signals this after WiFi.mode succeeds.
+  wireless.setNetworkReadyCallback([](){server.begin();});
 
   baudrate = jointsCtrl.baudrate;
   sta_ip = wireless.getSTAIP();
@@ -623,23 +691,29 @@ void setup() {
     for (;;) { busDevices.pollImu(); vTaskDelay(pdMS_TO_TICKS(2) > 0 ? pdMS_TO_TICKS(2) : 1); }
   }, "ImuSampler", 4096, nullptr, 1, nullptr);
   if(imuTaskCreated != pdPASS) msg("IMU task unavailable; chassis remains independent.");
+  wireless.startNetworkTask();
   // A separate low-priority task keeps OLED frame transmission out of loop()/UART.
   if(screenCtrl.present()) {
     const BaseType_t displayTask=xTaskCreate([](void*) {
+      String previousNetwork;
       uint32_t refreshed=millis()-60000; // First idle window may display voltage immediately.
       for(;;) {
         vTaskDelay(pdMS_TO_TICKS(250));
         uint32_t now=millis();
-        if(!idleDisplayDue(now,refreshed,lastControlActivity.load()) || missionRunning.load()) continue;
+        auto net=wireless.networkStatus();
+        String network=net.ssid+net.ap+net.sta+net.state+net.phase+String(net.channel)+String(net.busy);
+        bool changed=network!=previousNetwork;
+        if((!changed&&!idleDisplayDue(now,refreshed,lastControlActivity.load())) ||
+           uint32_t(now-lastControlActivity.load())<1000 || missionRunning.load())continue;
         float voltage;
         if(!chassis.idleDisplaySnapshot(voltage)) continue;
-        const String first="Lyo-D42 CAN "+String(chassis.canId());
-        const String battery=voltage>=0?"Battery: "+String(voltage,1)+" V":"Battery: -- V";
-        const String ap="AP:"+wireless.getAPIP();
-        const String sta=WiFi.status()==WL_CONNECTED?"STA:"+wireless.getSTAIP():"STA: disconnected";
+        const String first="CAN "+String(chassis.canId())+" CH "+String(net.channel);
+        const String battery=(voltage>=0?String(voltage,1)+"V ":"--V ")+net.ssid.substring(0,14);
+        const String ap="AP:"+net.ap;
+        const String sta=net.busy?"WiFi: busy env":!net.sta.isEmpty()?"STA:"+net.sta:"STA:"+net.state+" "+net.phase;
         // A command can arrive while strings are prepared. Yield this refresh if so.
-        if(!idleDisplayDue(millis(),refreshed,lastControlActivity.load())) continue;
-        if(screenCtrl.tryIdleFrame(first,battery,ap,sta)) refreshed=millis();
+        if(uint32_t(millis()-lastControlActivity.load())<1000)continue;
+        if(screenCtrl.tryIdleFrame(first,battery,ap,sta)){refreshed=millis();previousNetwork=network;}
       }
     },"IdleOLED",3072,nullptr,1,nullptr);
     if(displayTask!=pdPASS) msg("OLED background refresh unavailable.");
@@ -710,7 +784,7 @@ void executeMission(String missionName, int intervalTime, int loopTimes) {
         break;
       }
     }
-    delay(1); // Yield even when an empty legacy mission loops forever.
+    delay(1); // Yield even when an empty mission loops forever.
     j++;
     if (j > loopTimes && loopTimes != -1) {
       return;
@@ -726,13 +800,22 @@ void runMission(String missionName, int intervalTime, int loopTimes) {
   executeMission(missionName, intervalTime, loopTimes);
 }
 
-bool submitJsonCommand(const char* jsonString) {
-  if (!ingressReady.load() || !jsonString) return false;
-  lastControlActivity.store(millis());
+bool parseAndSubmit(const char* jsonString, uint32_t received) {
+  if (!jsonString) return false;
   size_t len=strnlen(jsonString,CMD_MAX_LEN);
   if(!len || len>=CMD_MAX_LEN) return false;
   JsonDocument command;
-  if(deserializeJson(command,jsonString,len)||!command["T"].is<int>()) return false;
+  if(deserializeJson(command,jsonString,len)) return false;
+  return enqueueParsedCommand(command, jsonString, received);
+}
+
+bool submitJsonCommand(const char* jsonString) {
+  return parseAndSubmit(jsonString, millis());
+}
+
+bool enqueueParsedCommand(JsonDocument& command, const char* jsonString, uint32_t received) {
+  if(!ingressReady.load() || !command["T"].is<int>()) return false;
+  lastControlActivity.store(millis());
   if(!command["reliable"].isNull()&&!command["reliable"].is<bool>()) return false;
   int type=command["T"];
   if(type==800 || type==0) {
@@ -741,9 +824,17 @@ bool submitJsonCommand(const char* jsonString) {
     portENTER_CRITICAL(&commandMux); commandSlots.clear(); portEXIT_CRITICAL(&commandMux);
     return true;
   }
+  char safetyCommand[CMD_MAX_LEN];
+  if(type==801 && command["enable"].is<bool>() && !command["enable"].as<bool>()) {
+    chassis.requestStop();
+    portENTER_CRITICAL(&commandMux);commandSlots.clear();portEXIT_CRITICAL(&commandMux);
+    command.remove("_web");command.remove("_web_at");serializeJson(command,safetyCommand,sizeof(safetyCommand));jsonString=safetyCommand;
+  }
+  const bool reliable=(command["reliable"]|false) && !(type>=802&&type<=804);
+  if(command["_web"].is<uint32_t>()) received=command["_web_at"].as<uint32_t>();
   bool accepted;
   portENTER_CRITICAL(&commandMux);
-  accepted=commandSlots.push(jsonString,millis(),command["reliable"]|false);
+  accepted=commandSlots.push(jsonString,received,reliable);
   portEXIT_CRITICAL(&commandMux);
   // Reception stays nonblocking. A full reliable queue rejects the newest entry.
   return accepted;
@@ -764,6 +855,15 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
   int* jointFeedback=nullptr;
   const int idType = jsonCmdInput["T"] | -1;
   lastControlActivity.store(millis());
+  // Link probes fit in a few CDC packets and do not wait on the motor bus.
+  if(idType==808 && jsonCmdInput["brief"]==true && jsonCmdInput["_can"].isNull()) {
+    JsonDocument result;
+    result["T"]=808; result["ok"]=true;
+    if(jsonCmdInput["rid"].is<uint32_t>()) result["rid"]=jsonCmdInput["rid"];
+    addRxHealth(result);
+    publishResult(result);
+    return;
+  }
   if(idType==421) {
     JsonDocument out;exportBootSettings(jsonCmdInput,out);if(jsonCmdInput["rid"].is<uint32_t>())out["rid"]=jsonCmdInput["rid"];
     publishResult(out);return;
@@ -771,14 +871,25 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
   if(idType==800) breakLoop();
   JsonDocument chassisResult;
   if(chassis.handle(jsonCmdInput,chassisResult,commandTimestampValid?commandReceived:millis())) {
-    if(idType==808) busDevices.chassisTilt(chassisResult);
-    publishResult(chassisResult);
+    if(idType==808) {busDevices.chassisTilt(chassisResult);addRxHealth(chassisResult);}
+    if(jsonCmdInput["_web"].is<uint32_t>() && jsonCmdInput["rid"].isNull()) {
+      if(chassisResult["ok"]==false) {
+        const bool stale=chassisResult["error"]=="expired web command";
+        if(!stale && jsonCmdInput["_web"]==WebControl::epoch.load())WebControl::revoke();
+        JsonDocument reply;reply["control"]="rejected";reply["session"]=jsonCmdInput["_web"];reply["reason"]=stale?"stale":"fault";
+        String text;serializeJson(reply,text);if(ws.availableForWriteAll())ws.textAll(text);
+      }
+    } else {
+      const bool quietLight = idType==807 && jsonCmdInput["reply"]==false &&
+          jsonCmdInput["reliable"]==false && jsonCmdInput["rid"].isNull() && chassisResult["ok"]==true;
+      if(!quietLight) publishResult(chassisResult);
+    }
     lyo_d42CanResult(jsonCmdInput,chassisResult);
     return;
   }
-  // Reserve wheel IDs and broadcast writes; extension devices keep the RoboCore API.
+  // Reserve wheel IDs and broadcast writes; extension devices use the bus-device API.
   bool reserved=false;
-  auto reservedId=[](int id){return id==0||id==1||id==2||id==254;};
+  auto reservedId=[](int id){return id==0||id==lyo_d42::wheelIds[0]||id==lyo_d42::wheelIds[1]||id==254;};
   bool readOnly=idType==700||idType==723||idType==732||idType==104||idType==103||idType==15||idType==25||idType==35;
   const bool busWrite=(idType>=11&&idType<=119)||(idType>=200&&idType<=212)||(idType>=710&&idType<=739);
   if(busWrite&&!readOnly) {
@@ -1457,10 +1568,13 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
 
   case CMD_SET_WIFI_MODE:
     applyWifiSettings(jsonCmdInput,jsonFeedback,!replayingBoot);
+    lyo_d42CanResult(jsonCmdInput,jsonFeedback);
     break;
   case CMD_WIFI_INFO:
                         outputString = filesCtrl.findCmdByType("boot", CMD_SET_WIFI_MODE);
                         deserializeJson(jsonFeedback, outputString);
+                        jsonFeedback.remove("channel");
+                        jsonFeedback["actual_channel"]=wireless.networkStatus().channel;
                         jsonFeedback.remove("ap_password");
                         jsonFeedback.remove("sta_password");
                         outputString = ""; serializeJson(jsonFeedback, outputString);
@@ -1499,7 +1613,7 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
                         break;
   case CMD_CAN_SEND:
                         jsonFeedback["ok"]=sendJsonAsCAN(jsonCmdInput);
-                        if(!jsonFeedback["ok"].as<bool>()) jsonFeedback["error"]="invalid CAN frame or TX queue unavailable";
+                        if(!jsonFeedback["ok"].as<bool>()) jsonFeedback["error"]="CAN 2.0A requires id 0..2047, ext false, data 0..8 bytes; or TX queue unavailable";
                         break;
 
 
@@ -1564,30 +1678,67 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
 }
 
 
-// Arduino owns tud_cdc_rx_cb and transfers bytes into USBSerial's RX queue.
-// This runs in the USB event task, independently of loop() and runMission().
-void usbCdcEvent(void*, esp_event_base_t base, int32_t eventId, void*) {
-  static CommandLineBuffer<CMD_MAX_LEN> line;
+// Keep Arduino's 2 KiB USB event stack out of JSON parsing. Backpressure on
+// this bounded queue preserves ordering instead of overwriting unclassified input.
+void usbCdcEvent(void*, esp_event_base_t base, int32_t id, void* arg) {
   if (base != ARDUINO_USB_CDC_EVENTS) return;
-  if (eventId == ARDUINO_USB_CDC_DISCONNECTED_EVENT) {
-    line.reset();
+  UsbRxEvent event{UsbRxKind::data, 0, millis()};
+  auto* info = static_cast<arduino_usb_cdc_event_data_t*>(arg);
+  if (id == ARDUINO_USB_CDC_RX_EVENT) {
+    event.length = info->rx.len;
+  } else if (id == ARDUINO_USB_CDC_RX_OVERFLOW_EVENT) {
+    usbRxLostBytes.fetch_add(info->rx_overflow.dropped_bytes);
+    event.kind = UsbRxKind::loss;
+  } else if (id == ARDUINO_USB_CDC_DISCONNECTED_EVENT) {
+    event.kind = UsbRxKind::disconnect;
+  } else {
     return;
   }
-  if (eventId == ARDUINO_USB_CDC_RX_OVERFLOW_EVENT) {
-    // Lost bytes must never turn two partial commands into one command.
-    line.reset(true);
-  } else if (eventId != ARDUINO_USB_CDC_RX_EVENT) {
-    return;
-  }
+  xQueueSend(usbRxEvents, &event, portMAX_DELAY);
+}
 
-  // Snapshot the byte count so a continuous sender cannot monopolize this task.
-  // Subsequent data has its own RX event. No writes/logs/bus I/O in this callback.
-  int remaining = USBSerial.available();
-  if(remaining>0) lastControlActivity.store(millis());
-  while (remaining-- > 0) {
-    int value = USBSerial.read();
-    if (value < 0) break;
-    line.push(static_cast<char>(value), addJsonCmd2Queue);
+void processUsbEvent(const UsbRxEvent& event, CommandLineBuffer<CMD_MAX_LEN>& line, bool& gap) {
+  if (event.kind != UsbRxKind::data) {
+    gap = event.kind == UsbRxKind::loss;
+    line.reset(gap);
+    return;
+  }
+  // In this Arduino core overflow is posted BEFORE the RX event for the
+  // retained prefix (if any). Discard partial lines on both sides of the gap.
+  size_t remaining = event.length;
+  uint8_t bytes[64];
+  while (remaining) {
+    const size_t want = remaining < sizeof(bytes) ? remaining : sizeof(bytes);
+    const size_t n = nativeCdc().read(bytes, want);
+    if (!n || n > want) {
+      line.reset(true);
+      return;
+    }
+    for (size_t i = 0; i < n; ++i) {
+      line.push(bytes[i], [&](const char* json) { parseAndSubmit(json, event.received); });
+    }
+    remaining -= n;
+  }
+  if (gap) {
+    line.reset(true);
+    gap = false;
+  }
+}
+
+void usbRxTask(void*) {
+  CommandLineBuffer<CMD_MAX_LEN> line;
+  bool gap = false;
+  size_t burstBytes = 0;
+  for (;;) {
+    UsbRxEvent event;
+    xQueueReceive(usbRxEvents, &event, portMAX_DELAY);
+    processUsbEvent(event, line, gap);
+    // Yield even if the sender keeps the FIFO permanently ready.
+    burstBytes += event.length;
+    if (burstBytes >= 1024) {
+      vTaskDelay(1);
+      burstBytes = 0;
+    }
   }
 }
 
@@ -1768,6 +1919,11 @@ void loop() {
   if(pending) {
     JsonDocument command;
     if(!deserializeJson(command,item.json)) {
+      if(command["_web"].is<uint32_t>()) {
+        const auto elapsed=int32_t(millis()-item.received);
+        const uint32_t age=elapsed>0?uint32_t(elapsed):0;
+        if(age>WebControl::maxQueueMs.load())WebControl::maxQueueMs=age;
+      }
       commandReceived=item.received;commandTimestampValid=true;
       jsonCmdReceiveHandler(command);
       commandReceived=0;commandTimestampValid=false;

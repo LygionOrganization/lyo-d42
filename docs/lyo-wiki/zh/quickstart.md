@@ -1,11 +1,14 @@
 # 快速开始与网页控制
 
-适用于固件 1.0.0；速度硬上限 **0.32 m/s**。
+二次开发推荐从 [直接 JSON 通信](host.md) 开始：USB CDC 只需 Python + pyserial，WS 例程无需安装底盘 SDK；CAN 控制及 Web 外设通信统一使用 CAN 2.0A 标准帧。
+
+
+适用于固件 1.0.0；最高速度 **0.50 m/s**。
 
 1. 架空驱动轮，确认电池极性和电机接线。USB 供电不等于电机已供电。
 2. 连接 Wi-Fi `Robot`，密码 `12345678`；有保存配置时以保存值为准。
 3. 打开 `http://192.168.4.1`，右上角按键切换中文/英文；页面一次只显示一种语言。
-4. 查看 ID1 左轮、ID2 右轮反馈、温度、电流有效性及俯仰/横滚。驾驶页和 IMU 调试面板都只使用重力倾角，不计算或显示航向；模型坐标先绕 Z 正方向旋转 90°，再绕旋转后的 X 轴旋转 180°。
+4. 查看 ID42 左轮、ID41 右轮反馈、温度、电流有效性及俯仰/横滚。驾驶页和 IMU 调试面板都只使用重力倾角，不计算或显示航向；模型坐标先绕 Z 正方向旋转 90°，再绕旋转后的 X 轴旋转 180°。
 5. 将驾驶速度调低，设置加速度（m/s²），按住摇杆、W/A/S/D 或方向键驾驶；无需先点使能。松开停止，空格可强制停车。页面已移除 STOP 按钮。
 6. 先验证方向、停车和失联保护，再在平地低速测试。
 
@@ -33,8 +36,8 @@ OLED 使用缓存电池电压，只在停用且通信安静至少 1 秒时后台
 
 步进调试页面属于原始设备调试，输出需主动关闭，不等同于底盘看门狗保护。标准底盘无需 TTL Node，OLED/IMU 缺失不阻止双轮运动。
 
-下一步：[上位机 SDK](host.md)、[USB CDC](usb-cdc.md)、[CAN 总线](can.md)、[指令集](api.md)。
+下一步：[直接 JSON 与可选 SDK](host.md)、[USB CDC](usb-cdc.md)、[CAN 总线](can.md)、[指令集](api.md)。
 
 ## 固件下载工具
 
-[Windows 免 Python 下载工具](assets/Lyo-D42-1.0.0-download-tool-windows.zip)。完整解压后启动 Start_Download_Tool.bat，选择端口并点击烧录。默认保留 mission；勾选恢复出厂会擦除全部 Flash。只使用配套的四镜像，不将 firmware.bin 写入 0x0。程序不兼容旧 NVS 设置。
+[Windows 免 Python 下载工具](assets/Lyo-D42-1.0.0-download-tool-windows.zip)。完整解压后启动 Start_Download_Tool.bat，选择端口并点击烧录。默认保留 mission；勾选恢复出厂会擦除全部 Flash。只使用配套的四镜像，不将 firmware.bin 写入 0x0。

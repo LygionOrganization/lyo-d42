@@ -3,5 +3,13 @@
   "version": "1.0.0",
   "release_status": "final",
   "hardware_validated": false,
-  "environment": "esp32-s3-devkitc-1-n8r8"
+  "environment": "esp32-s3-devkitc-1-n8r8",
+  "max_speed_mps": 0.5,
+  "hardware_checks": {
+    "speed_0_50_mps": {
+      "status": "passed",
+      "reported_by": "product owner",
+      "date": "2026-11-17"
+    }
+  }
 }

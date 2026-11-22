@@ -12,7 +12,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/api/info':
             self.reply(json.dumps({'product':'UI preview (simulated)', 'fw_ver':'preview', 'imu_present':False, 'baud':1000000}))
-        elif self.path == '/api/chassis': self.reply(json.dumps({'T':808,'ok':True,'ready':True,'enabled':False,'state':'disabled','led':0,'max_speed':0.32,'min_duty':.1,'timeout_ms':3000,'current':200,'can_id':1,'sta_rssi':-54,'ap_clients':1,'tilt':{'valid':True,'roll':0,'pitch':0},'wheels':[{'id':1,'valid':True,'voltage':20.1,'mps':0,'temperature_c':36,'current_valid':True,'current_raw':123},{'id':2,'valid':True,'voltage':20.1,'mps':0,'temperature_c':36,'current_valid':True,'current_raw':123}]}))
+        elif self.path == '/api/chassis': self.reply(json.dumps({'T':808,'ok':True,'ready':True,'enabled':False,'state':'disabled','led':0,'max_speed':0.5,'min_duty':.1,'timeout_ms':3000,'current':200,'can_id':1,'sta_rssi':-54,'ap_clients':1,'tilt':{'valid':True,'roll':0,'pitch':0},'wheels':[{'id':42,'valid':True,'voltage':20.1,'mps':0,'temperature_c':36,'current_valid':True,'current_raw':123},{'id':41,'valid':True,'voltage':20.1,'mps':0,'temperature_c':36,'current_valid':True,'current_raw':123}]}))
         elif self.path == '/api/imu': self.reply(json.dumps({'ok':False,'present':False,'error':'imu_not_present'}))
         elif self.path == '/api/result': self.reply(json.dumps(latest))
         elif self.path == '/ws': self.reply('{}', status=404)

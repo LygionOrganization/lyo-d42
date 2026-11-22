@@ -27,14 +27,39 @@ enum { ARDUINO_USB_CDC_EVENTS, ARDUINO_USB_CDC_DISCONNECTED_EVENT,
 struct Usb {
   std::deque<unsigned char> data;
   int available() { return static_cast<int>(data.size()); }
-  int read() { if (data.empty()) return -1; int c = data.front(); data.pop_front(); return c; }
+  size_t read(uint8_t* bytes, size_t n) {
+    size_t count=0;
+    while(count<n && !data.empty()){bytes[count++]=data.front();data.pop_front();}
+    return count;
+  }
 } USBSerial;
+Usb& nativeCdc(){return USBSerial;}
+std::atomic<uint32_t> usbRxLostBytes{0};
+struct arduino_usb_cdc_event_data_t { struct {size_t len;} rx; struct {size_t dropped_bytes;} rx_overflow; };
+struct UsbRxEvent;
+std::deque<UsbRxEvent>* usbRxEvents;
+constexpr int portMAX_DELAY=0;
+void xQueueSend(std::deque<UsbRxEvent>*, const UsbRxEvent*, int);
 #include "usb_cdc_production.inc"
+std::deque<UsbRxEvent> descriptors;
+void xQueueSend(std::deque<UsbRxEvent>*, const UsbRxEvent* e, int){ descriptors.push_back(*e); }
+void drain() {
+  static CommandLineBuffer<CMD_MAX_LEN> line;
+  static bool gap=false;
+  while(!descriptors.empty()) {
+    processUsbEvent(descriptors.front(),line,gap);
+    descriptors.pop_front();
+  }
+}
 
-void event(int id) { usbCdcEvent(nullptr, ARDUINO_USB_CDC_EVENTS, id, nullptr); }
+void event(int id, size_t n=0) {
+  arduino_usb_cdc_event_data_t info{{n},{1}};
+  usbCdcEvent(nullptr,ARDUINO_USB_CDC_EVENTS,id,&info);
+  drain();
+}
 void feed(const std::string& s) {
   for (auto c : s) USBSerial.data.push_back(c);
-  event(ARDUINO_USB_CDC_RX_EVENT);
+  event(ARDUINO_USB_CDC_RX_EVENT,s.size());
 }
 int take() {
   DualSlot::Item item;assert(commandSlots.pop(item));
@@ -81,5 +106,21 @@ int main() {
   assert(!submitJsonCommand("{\"T\":808,\"reliable\":true}"));
   feed("{\"T\":800}\n");assert(chassis.stopped&&!pending());
   assert(!submitJsonCommand("{\"T\":804,\"reliable\":1}"));
+  // Replay back-to-back USB packets; no consumer work happens in the callback.
+  for(int round=0;round<10000;++round) {
+    const std::string stream="{\"T\":603}\n{\"T\":807,\"brightness\":0.123456789,\"reliable\":false}\n"
+                             "{\"T\":808,\"rid\":1,\"reliable\":true}\n{\"T\":740}\n";
+    for(size_t pos=0;pos<stream.size();pos+=17) {
+      const auto packet=stream.substr(pos,17);
+      for(char c:packet) USBSerial.data.push_back(c);
+      arduino_usb_cdc_event_data_t info{{packet.size()},{0}};
+      usbCdcEvent(nullptr,ARDUINO_USB_CDC_EVENTS,ARDUINO_USB_CDC_RX_EVENT,&info);
+    }
+    assert(!pending());
+    drain();
+    int a=take(), b=take();
+    assert((a==808&&b==740)||(b==808&&a==740));
+  }
+  assert(usbRxLostBytes==1);
   std::cout << "PASS: dual-slot fairness/capacity/stop,  framing, latest-wins, stop, overflow recovery, 200000-command burst\n";
 }

@@ -6,7 +6,7 @@ import threading
 import time
 import urllib.request
 
-MAX_SPEED = 0.32
+MAX_SPEED = 0.50
 TRACK = 0.159
 
 
@@ -74,19 +74,55 @@ class SerialTransport:
         self.port.close()
 
 
+def _motion(command):
+    return command["T"] in (801, 802, 803, 804, 805, 806, 810, 811)
+
+
+class _WebSession:
+    def __init__(self):
+        self.token = 0
+        self.seq = 0
+        self.clock = 0
+        self.started = 0
+
+    def start(self, reply):
+        self.token = int(reply["session"])
+        self.clock = int(reply["now"])
+        self.started = time.monotonic()
+        self.seq = int(reply.get("seq", 0))
+
+    def wrap(self, command):
+        self.seq += 1
+        return dict(command, session=self.token, seq=self.seq,
+                    stamp=(self.clock + int((time.monotonic() - self.started)*1000)) & 0xffffffff)
+
+
 class HttpTransport:
     def __init__(self, base_url="http://192.168.4.1"):
         self.url = base_url.rstrip("/")
+        self.session = _WebSession()
 
     def _get(self, path, timeout):
         with urllib.request.urlopen(self.url + path, timeout=timeout) as r:
             return json.load(r)
 
     def send(self, command, timeout=1):
+        if command["T"] == 800:
+            self.session.token = 0
+        if _motion(command):
+            if not self.session.token:
+                claim = urllib.request.Request(self.url + "/api/control/claim", b"", method="POST")
+                with urllib.request.urlopen(claim, timeout=timeout) as response:
+                    self.session.start(json.load(response))
+            command = self.session.wrap(command)
         req = urllib.request.Request(self.url + "/api/cmd", encode_json(command), {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            if r.status != 202:
-                raise DeviceError(f"Unexpected HTTP status {r.status}")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                if r.status != 202:
+                    raise DeviceError(f"Unexpected HTTP status {r.status}")
+        except Exception:
+            self.session.token = 0
+            raise
 
     def exchange(self, command, timeout):
         if command["T"] == 808:
@@ -108,8 +144,29 @@ class WebSocketTransport:
     def __init__(self, url="ws://192.168.4.1/ws", timeout=2):
         import websocket
         self.socket = websocket.create_connection(url, timeout=timeout)
+        self.session = _WebSession()
 
     def send(self, command):
+        if not hasattr(self, "session"):
+            self.session = _WebSession()
+        if command["T"] == 800:
+            self.session.token = 0
+        if _motion(command):
+            if not self.session.token:
+                started = time.monotonic()
+                self.socket.send('{"control":"arm","nonce":1}')
+                end = started + .5
+                while time.monotonic() < end:
+                    self.socket.settimeout(max(.01, end-time.monotonic()))
+                    reply = json.loads(self.socket.recv())
+                    if reply.get("control") == "busy":
+                        raise DeviceError("Another client owns motion control; motion was not sent")
+                    if reply.get("control") == "armed":
+                        self.session.start(reply)
+                        break
+                if not self.session.token:
+                    raise TimeoutError("Control session not armed; motion was not sent")
+            command = self.session.wrap(command)
         self.socket.send(encode_json(command).decode())
 
     def exchange(self, command, timeout):
@@ -126,6 +183,9 @@ class WebSocketTransport:
                 result = json.loads(data)
             except (ValueError, UnicodeError):
                 continue
+            if isinstance(result, dict) and result.get("control") == "rejected":
+                self.session.token = 0
+                raise DeviceError("Control session rejected; motion was not retried")
             if isinstance(result, dict) and result.get("rid") == command["rid"]:
                 return checked(result)
         raise TimeoutError("WebSocket result timed out")
@@ -140,13 +200,15 @@ def quantize(x):
 
 
 def can_encode(command, node=1):
-    """Return a classic extended CAN ID and exactly eight data bytes."""
+    """Return a CAN 2.0A standard ID and exactly eight data bytes."""
     if type(node) is not int or not 1 <= node <= 127:
         raise ValueError("CAN node must be 1..127")
     t = command["T"]
     op = t - 800
-    data = bytearray(struct.pack("<H", command.get("rid", 0) & 0xffff) + bytes(6))
-    if t == 809:
+    data = bytearray([command.get("rid", 0) & 0xff, 0] + [0] * 6)
+    if t == 400 and command.get("mode") == 0 and command.get("runtime") is True:
+        op = 13
+    elif t == 809:
         if set(command) - {"T", "rid", "reliable", "timeout_ms"}:
             raise ValueError("CAN SDK configuration supports timeout_ms only; use JSON for other settings")
         op = 12
@@ -172,7 +234,8 @@ def can_encode(command, node=1):
         struct.pack_into("<H", data, 2, quantize(finite(command["brightness"], 0, 1, "brightness") * 1000))
     elif t not in (800, 808, 810):
         raise ValueError("Command has no CAN mapping")
-    return 0x18EF0000 | node << 8 | op | (0x80 if command.get("reliable", True) else 0), bytes(data)
+    data[1] = op | (0x80 if command.get("reliable", True) else 0)
+    return 0x600 | node, bytes(data)
 
 
 class CanTransport:
@@ -184,13 +247,13 @@ class CanTransport:
     def send(self, command):
         import can
         identifier, data = can_encode(command, self.node)
-        self.bus.send(can.Message(arbitration_id=identifier, is_extended_id=True, data=data), timeout=.5)
+        self.bus.send(can.Message(arbitration_id=identifier, is_extended_id=False, data=data), timeout=.5)
 
     def exchange(self, command, timeout):
-        identifier, _ = can_encode(command, self.node)
+        identifier, encoded = can_encode(command, self.node)
         self.send(command)
-        op = identifier & 0x7f
-        seq = command["rid"] & 0xffff
+        op = encoded[1] & 0x7f
+        seq = command["rid"] & 0xff
         end = time.monotonic() + timeout
         ack, parts = False, {}
         while time.monotonic() < end:
@@ -198,22 +261,22 @@ class CanTransport:
             if frame is None:
                 break
             d = frame.data
-            if not frame.is_extended_id or frame.is_remote_frame or frame.is_error_frame or len(d) < 3 or struct.unpack_from("<H", d)[0] != seq:
+            if frame.is_extended_id or getattr(frame, "is_fd", False) or frame.is_remote_frame or frame.is_error_frame or len(d) < 3 or d[0] != seq or d[1] != op:
                 continue
-            if frame.arbitration_id == 0x18EE0000 | self.node << 8 | op:
+            if frame.arbitration_id == 0x580 | self.node and len(d) == 3:
                 if d[2]:
                     raise DeviceError("CAN command rejected; query chassis state")
                 ack = True
             elif command["T"] == 808 and len(d) == 8:
                 for part in range(3):
-                    if frame.arbitration_id == 0x18ED0000 | self.node << 8 | part:
+                    if frame.arbitration_id == (0x180 + part * 0x100) | self.node:
                         parts[part] = d
             if ack and command["T"] != 808:
                 return {"T": command["T"], "ok": True}
             if ack and len(parts) == 3:
                 a, b, c = (parts[i] for i in range(3))
                 return {"T": 808, "ok": True, "ready": bool(a[2]), "enabled": bool(a[3]), "led": a[7]/100,
-                        "wheels": [{"id": i+1, "valid": bool(a[4+i]), "mps": struct.unpack_from("<h", b, 2+i*2)[0]/1000,
+                        "wheels": [{"id": (42, 41)[i], "valid": bool(a[4+i]), "mps": struct.unpack_from("<h", b, 2+i*2)[0]/1000,
                                     "status": b[6+i], "current_raw": struct.unpack_from("<h", c, 2+i*2)[0],
                                     "current_valid": bool(c[6+i]), **({"voltage": a[6]/10} if i == 0 else {})} for i in range(2)]}
         raise TimeoutError("CAN reply incomplete; no command was retried")
@@ -234,6 +297,10 @@ class Client:
             self._rid = (self._rid + 1) & 0x7fffffff
             return self.transport.exchange({**command, "rid": self._rid, "reliable": True}, self.timeout)
 
+    def disable_wifi(self):
+        """Disable the radio until reboot, including ESP-NOW. Prefer a wired transport."""
+        return self.request({"T": 400, "mode": 0, "runtime": True})
+
     def status(self):
         return self.request({"T": 808})
 
@@ -241,7 +308,7 @@ class Client:
         finite(v, -MAX_SPEED, MAX_SPEED, "v")
         finite(w, -2*MAX_SPEED/TRACK, 2*MAX_SPEED/TRACK, "w")
         if max(abs(v-w*TRACK/2), abs(v+w*TRACK/2)) > MAX_SPEED + 1e-9:
-            raise ValueError("Combined v/w exceeds a wheel's 0.32 m/s limit")
+            raise ValueError("Combined v/w exceeds a wheel's 0.50 m/s limit")
         finite(accel_mps2, .01, 5, "accel_mps2")
         return self.request({"T": 804, "v": v, "w": w, "accel_mps2": accel_mps2, "soft_stop": bool(soft_stop)})
 

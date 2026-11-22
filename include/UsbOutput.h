@@ -1,7 +1,13 @@
 #pragma once
 #include <Arduino.h>
+#include <USBCDC.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+
+inline USBCDC& nativeCdc() {
+  static USBCDC port(0);
+  return port;
+}
 
 // All application USB writers share this adapter. Never ask USBCDC::write
 // for more than its free FIFO space: some cores otherwise spin indefinitely.
@@ -13,18 +19,23 @@ class UsbOutput : public Print {
     if (!lock_ || xSemaphoreTake(lock_, 0) != pdTRUE) return 0;
     size_t sent = 0;
     const uint32_t started = millis();
-    while (sent < size && Serial) {
-      int available = Serial.availableForWrite();
+    uint32_t lastProgress = started;
+    while (sent < size && nativeCdc()) {
+      int available = nativeCdc().availableForWrite();
       if (resync_ && available > 0) {
-        Serial.write(static_cast<uint8_t>('\n'));
+        nativeCdc().write(static_cast<uint8_t>('\n'));
         --available;
         resync_ = false;
       }
       if (available > 0) {
         size_t count = size - sent < static_cast<size_t>(available) ? size - sent : available;
-        sent += Serial.write(bytes + sent, count);
+        const size_t written = nativeCdc().write(bytes + sent, count);
+        sent += written;
+        if (written) lastProgress = millis();
       }
-      if (sent == size || static_cast<uint32_t>(millis() - started) >= 10) break;
+      // A healthy host can need many 64-byte packets for a status record.
+      const uint32_t now = millis();
+      if (sent == size || now - lastProgress >= 10 || now - started >= 80) break;
       delay(1);
     }
     if (sent < size) resync_ = true;

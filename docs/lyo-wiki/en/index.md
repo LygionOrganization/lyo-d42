@@ -1,6 +1,9 @@
 # Lyo-D42 mobile chassis
 
-Firmware 1.0.0 runs on ESP32-S3 / RoboCore S3 and controls two stepper drivers: left ID1 and right ID2. Wheel speed is capped at **0.32 m/s**. Host interfaces include native USB CDC, UART0, HTTP, WebSocket and classic CAN. Python and Rust SDKs are supplied with examples that read state by default.
+Start development with [direct JSON communication](host.md): USB CDC needs Python + pyserial, and WS examples need no chassis SDK. Chassis CAN and Web peripheral CAN both use CAN 2.0A standard frames.
+
+
+Firmware 1.0.0 runs on ESP32-S3 and controls two stepper drivers: left ID42 and right ID41. Wheel speed is capped at **0.50 m/s**. Host interfaces include native USB CDC, UART0, HTTP, WebSocket and classic CAN. Python and Rust SDKs are supplied with examples that read state by default.
 
 | Goal | Guide |
 |---|---|
@@ -16,3 +19,6 @@ Firmware 1.0.0 runs on ESP32-S3 / RoboCore S3 and controls two stepper drivers: 
 | Diagnose faults | [Troubleshooting](faq.md) |
 
 Standard hardware does not require a TTL Node. OLED and IMU are optional. Release candidates are locally compiled and tested; actual braking distance, temperature, current readings and hill holding require hardware acceptance.
+
+
+[Wi-Fi diagnostics, wired radio shutdown and session protocol](wifi.md).

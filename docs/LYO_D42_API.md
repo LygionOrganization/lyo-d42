@@ -4,8 +4,8 @@
 
 ## 单位、限制与共同规则
 
-- 左轮ID1、右轮ID2；所有公开轮速均以前进为正。v单位m/s，w单位rad/s（逆时针为正），左右轮速度为 `v ± w × 0.159 / 2`。
-- **轮速硬上限0.32m/s**。超过配置max_speed的连续速度同比缩放；T809不接受大于0.32的配置，定距速度也不能超限。驱动寄存器上限向下取整为489，对应约0.31963m/s，避免量化超过0.32。
+- 左轮ID42、右轮ID41；所有公开轮速均以前进为正。v单位m/s，w单位rad/s（逆时针为正），左右轮速度为 `v ± w × 0.159 / 2`。
+- **默认及最高轮速0.50m/s**。超过配置max_speed的连续速度同比缩放，定距速度不能超配置。寄存器按当前配置上限向下取整：0.45时491，0.50时546（约0.49982m/s）；产品最高轮速为0.50m/s。
 - `accel_mps2`：0.01..5m/s²；随每条目标速度发送。两轮按最大速度差同比插值，控制任务执行斜坡。实际地面加速度受负载、总线时序和失步影响。
 - 旧`acc`（1..254，默认15）仍为驱动寄存器加速度，与`accel_mps2`互斥。新应用应明确使用物理单位字段。定距/定角会将物理加速度换算为各轮原生寄存器，量化并限制到1..254。
 - JSON一行一条，UTF-8，最多255字节，不含换行；T必须为整数。可选rid为uint32。
@@ -51,12 +51,12 @@ T802–804可带`soft_stop`布尔值：物理加速度指令默认true；目标�
 | 字段 | 范围 | 默认 |
 |---|---|---|
 |can_id|1..127|1|
-|max_speed|0.01..0.32m/s|0.32|
+|max_speed|0.01..0.50m/s|0.50|
 |min_duty|0.01..1|0.1|
 |timeout_ms|100..60000整数ms|3000|
 |current|1..1000，驱动电流参数，不是A|200|
 
-先停止并关闭驻坡再配置。写入 boot.mission；上电不会恢复运动。已有超出0.32的旧速度配置在加载时回退到0.32。Web设置页支持单独保存心跳。
+先停止并关闭驻坡再配置。写入 boot.mission；上电不会恢复运动。已有有效配置保持不变；未配置时为0.50，超过0.50的配置不会生效。Web设置页支持单独保存心跳。
 
 ## 状态 T808 / GET /api/chassis
 
@@ -74,12 +74,13 @@ JSON结果用rid匹配。HTTP用`GET /api/result`（只保存最新带rid结果�
 
 ## CAN 指令集
 
-Classic CAN 2.0B，500kbit/s，29位扩展数据帧，DLC严格为8，不能使用RTR或CAN FD。
+Classic CAN 2.0A，500kbit/s，11 位标准数据帧，DLC严格为8，不能使用RTR或CAN FD。
 
 ```text
-request ID = 0x18EF0000 | (node << 8) | op
+request ID = 0x600 | node
 op bit7 = reliable queue (1) / latest slot (0)
-bytes0..1 = uint16 sequence, little endian
+byte0 = uint8 sequence (0..255, wraps)
+byte1 = op | (reliable ? 0x80 : 0)
 ```
 
 | op低7位 | JSON T | bytes2..7 |
@@ -97,30 +98,31 @@ bytes0..1 = uint16 sequence, little endian
 |10|810|全0；心跳|
 |11|811|byte2 bool hold，其余0|
 |12|809|u16 timeout_ms，其余0；新超时配置，支持100..60000ms|
+|13|400|bytes2..7 = 0; mode=0, runtime=true|
 
 op2..6：flags bit7=1时acceleration单位0.01m/s²（1..254，即0.01..2.54），bit0为soft_stop，bit1..6必须0。flags=0兼容旧寄存器acc。所有多字节字段均小端。CAN定距范围−32.768..32.767m，转角−327.68..327.67°；超过编码范围用分次任务或JSON接口。op9的timeout最高2550ms，3秒超时请用op12；固件1.0.0不改变旧op9字节布局。
 
 ### CAN 反馈
 
-ACK ID=`0x18EE0000 | node<<8 | op低7位`，DLC3：seq u16、code u8（0成功，1拒绝）。op0仅确认收到停车请求。op12结果使用12，不是9。
+ACK ID=`0x580 | node`，DLC3：seq u8、op u8（无可靠位）、code u8（0成功，1拒绝）。op0仅确认收到停车请求。op12结果使用12，不是9。
 
-op8还返回三条DLC8状态帧，均以seq u16开头：
+op8还返回三条DLC8状态帧，byte0 为 seq，byte1 为 op8：
 
 | ID低字节 | bytes2..7 |
 |---|---|
-|`0x18EDnn00`|ready, enabled, ID1 valid, ID2 valid, ID1 voltage×10, light%|
-|`0x18EDnn01`|i16 ID1 mm/s, i16 ID2 mm/s, ID1 status, ID2 status|
-|`0x18EDnn02`|i16 ID1 current_raw, i16 ID2 current_raw, ID1 current_valid, ID2 current_valid|
+|`0x180 + node`|ready, enabled, ID42 valid, ID41 valid, ID42 voltage×10, light%|
+|`0x280 + node`|i16 ID42 mm/s, i16 ID41 mm/s, ID42 status, ID41 status|
+|`0x380 + node`|i16 ID42 current_raw, i16 ID41 current_raw, ID42 current_valid, ID41 current_valid|
 
 只接受正确node和seq的帧，帧顺序不固定。当前CAN反馈没有完整JSON的温度、姿态、配置、state字符串。SDK需要1.0.0的第三条状态帧，旧固件会报不完整超时。收到不匹配/错误帧应忽略，不得将其当作本次结果。
 
-例：node1、seq42、v=0.1m/s、w=0、a=0.2m/s²、柔性停止与可靠槽开启：ID `18EF0184`，数据 `2A 00 64 00 00 00 14 81`。设置3000ms超时：ID `18EF018C`，数据 `2B 00 B8 0B 00 00 00 00`（先停用）。
+例：node1、seq42、v=0.1m/s、w=0、a=0.2m/s²、柔性停止与可靠槽开启：ID `601`，数据 `2A 84 64 00 00 00 14 81`。设置3000ms超时：ID `601`，数据 `2B 8C B8 0B 00 00 00 00`（先停用）。
 
 当前配置统一保存到 boot.mission；不保留 NVS 设置或旧版本迁移。产品显示名为Lyo-D42，PlatformIO项目标识为lyo-d42。
 
 ## ESP-NOW 消息与控制（Lyo-D42 固件扩展）
 
-本节适用于本仓库的 Lyo-D42 固件；RoboCore S3 独立产品尚需移植。出厂默认开启接收，关闭 JSON 控制。双方需在相同 Wi-Fi 信道；STA 接入路由器后可能跟随路由器信道。
+本节适用于本仓库的 Lyo-D42 固件；出厂默认开启接收，关闭 JSON 控制。双方需在相同 Wi-Fi 信道；STA 接入路由器后可能跟随路由器信道。
 
 | T | 示例 | 行为 |
 | --- | --- | --- |
@@ -130,7 +132,7 @@ op8还返回三条DLC8状态帧，均以seq u16开头：
 | 416 | `{"T":416,"enable":true,"allow_all":false,"macs":["AA:BB:CC:DD:EE:FF"]}` | 独立控制权限。macs 替换白名单，必须先添加单播对端；省略字段保留原值。 |
 | 416 | `{"T":416,"mac":"AA:BB:CC:DD:EE:FF","allowed":true}` | 增量授权，allowed=false 撤销；适用于超过单条 255 字节指令容量的白名单。 |
 | 417 | `{"T":417,"enable":true}` | 接收时闪射灯约 80 ms，再恢复原亮度；不改变运动状态或心跳。 |
-| 418 | `{"T":418,"enable":false}` | 保存蜂鸣设置。Lyo-D42 无独立蜂鸣器，不发声；GPIO21 专用于射灯。为后续 RoboCore S3 移植保留。 |
+| 418 | `{"T":418,"enable":false}` | 保存蜂鸣设置。Lyo-D42 无独立蜂鸣器，不发声；GPIO21 专用于射灯。 |
 | 419 | `{"T":419,"macs":["FF:FF:FF:FF:FF:FF"],"text":"Hello"}` | 发送文字消息，可选一个或多个收件人。results 按 MAC 返回 accepted；只表示协议栈接受，不保证无线送达。 |
 | 420 | `{"T":420,"after":0}` | 查询状态与 after 序号之后最多 6 条待取消息。返回 mode、enable、allow_all、macs、peers、led、buzzer、buzzer_supported、ready、channel、dropped、oldest、latest、events。 |
 | 421 | `{"T":421,"offset":0}` | 导出配置，每页最多 6 条 settings；返回 next 时继续分页。包含 Wi-Fi 密码，请妥善保存。 |
@@ -166,7 +168,7 @@ ESP-NOW 选项卡中的“发送 JSON 指令”组件与聊天分别操作：先
 
 上位机对设置和发送命令使用 `reliable:true` 进入现有 8 项可靠 FIFO，并携带 rid 匹配结果；队列满会拒绝新指令，超时先查询确认，不盲目重试。单条上位机 JSON 仍限 255 UTF-8 字节；Web UI 自动拆分多收件人发送及白名单更新。状态也可通过 `GET /api/espnow?after=10` 读取，不占控制指令槽。
 
-T400、T411、T414、T416、T417、T418、T604 和 T809 的设置保存在 boot.mission。同一 T 原位更新并删除旧重复项，T414 按 T+MAC 匹配；重复保存相同内容不重写闪存。聊天、运动、射灯当前亮度和驻坡状态不保存。T809 保存全部当前底盘参数，不读取、写入或迁移旧 NVS；首次启动直接建立默认 mission 配置。boot 中先恢复对端，最后恢复控制权限；恢复设置不触发运动。
+T400、T411、T414、T416、T417、T418、T604 和 T809 的设置保存在 boot.mission。同一 T 原位更新并删除旧重复项，T414 按 T+MAC 匹配；重复保存相同内容不重写闪存。聊天、运动、射灯当前亮度和驻坡状态不保存。T809 保存全部当前底盘参数；首次启动直接建立默认 mission 配置。boot 中先恢复对端，最后恢复控制权限；恢复设置不触发运动。
 
 页面支持导出配置为 boot.mission 并导入另一台设备；`GET /api/boot-config?offset=0` 与 T421 相同。专用导出仅包含上述设置指令，原有系统 boot 保护保持生效；导入逐条调用已有 JSON 接口，先加对端、再授权，最后应用 Wi-Fi，连接可能中断。导入按键合并配置，不删除目标已有的其它对端；导入中断时已完成的设置仍生效，可查询后继续。文件第一行为说明，之后每行一个 JSON。导出不包含硬件 MAC、消息或运动指令。
 
@@ -176,10 +178,15 @@ T400、T411、T414、T416、T417、T418、T604 和 T809 的设置保存在 boot.
 
 配置保存使用“写临时文件 → 关闭并回读核对 → 重命名替换正式文件”。短写、回读不一致或重命名失败时返回错误，保留原正式文件；启动不会将遗留 `.tmp` 文件当作已提交配置。单个 boot.mission 限 16 KiB。语义相同的设置（即使 JSON 键顺序不同）不会重写文件；缺失的默认项一次性合并提交。
 
-T411、T416、T417、T418、T604、T809 先提交文件再改变运行状态；失败保持原状态。T414 先验证无线对端能否添加，文件保存失败时撤销此次新增对端；若无线驱动撤销也失败，返回 `boot_save_failed_peer_rollback_failed`，不会授予控制权限。Wi-Fi 保存成功但 AP 应用失败时会返回 `saved:true` 与 `ok:false`，配置仍保留，可供重启恢复。
+T411、T416、T417、T418、T604、T809 先提交文件再改变运行状态；失败保持原状态。T414 先验证无线对端能否添加，文件保存失败时撤销此次新增对端；若无线驱动撤销也失败，返回 `boot_save_failed_peer_rollback_failed`，不会授予控制权限。Wi-Fi 保存成功返回 `saved:true` 与 `reboot_required:true`，重启后由后台任务应用；运行结果查询 `/api/info`。
 
-Lyo-D42 应用层以 boot.mission 为当前配置的唯一保存来源；T809 不再同时写 NVS。应用设置完全使用 mission，不读取或迁移旧 NVS。启动恢复不写回文件或 NVS，也不自动恢复运动。恢复按 Wi-Fi、对端、其它设置、控制权限的顺序执行；忽略空行，坏行不会隐藏后续设置，单例取最后一条。启动只处理当前配置白名单，不会执行 boot.mission 中的运动、任务循环或其它运行指令；需要执行的用户任务请手动调用 T308。发现损坏或配置应用失败时关闭 ESP-NOW JSON 控制，并在 `/api/info` 返回 `boot_restore_ok:false`。
+Lyo-D42 应用层以 boot.mission 为当前配置的唯一保存来源。应用设置保存在 boot.mission。启动恢复不写回文件或 NVS，也不自动恢复运动。恢复按 Wi-Fi、对端、其它设置、控制权限的顺序执行；忽略空行，坏行不会隐藏后续设置，单例取最后一条。启动只处理当前配置白名单，不会执行 boot.mission 中的运动、任务循环或其它运行指令；需要执行的用户任务请手动调用 T308。发现损坏或配置应用失败时关闭 ESP-NOW JSON 控制，并在 `/api/info` 返回 `boot_restore_ok:false`。
 
 文件系统挂载失败时保留已有数据，不自动格式化；只有确认整个文件系统分区全为 0xFF 的首次使用情况才自动初始化。`/api/info` 的 `filesystem_ready` 表示挂载状态。若启动 Wi-Fi 配置不能应用，会临时启动默认 Robot 热点供诊断，不写回覆盖原配置；明确保存的 Wi-Fi 关闭状态会保留。T601 不再支持；清文件系统仍须显式调用 T602。
 
 常见规模的 Web 白名单保存改为一条 T416 提交，避免先清空再逐项保存。超出 255 字节的名单仍分步处理，控制权限关闭到全部完成；批量导入也按条提交，整体不构成单次事务，中断后保留已提交设置。故障注入测试覆盖短写、写坏、回读失败、重命名失败、遗留临时文件及保存失败后参数不变。真实闪存的断电时序仍需上板验证。
+
+
+网络遥控、自动信道和有线关闭无线接口见 [Wi-Fi 控制说明](LYO_D42_WIFI.md)。
+
+连续更新射灯时可发送 `{"T":807,"brightness":0.4,"reliable":false,"reply":false}`。省略 rid 时跳过成功回包，错误和带 rid 的请求仍有回复。PWM 为 20 kHz、10 位占空比。亮度为 0 时关灯，非零时从已配置的 min_duty 起调。

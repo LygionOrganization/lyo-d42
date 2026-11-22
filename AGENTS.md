@@ -1,8 +1,8 @@
 # Lyo-D42 contributor instructions
 
 ## Scope and invariants
-- This is ESP32-S3 chassis firmware, not generic RoboCore firmware. Keep left ID1, right ID2, 69 mm wheels, 159 mm track and the documented reduction ratio unless hardware requirements change.
-- The public wheel speed cap is 0.32 m/s. Enforce it in firmware, UI, SDKs and examples. Register quantization must never exceed this cap.
+- This is Lyo-D42 ESP32-S3 chassis firmware. Keep left ID42, right ID41, 69 mm wheels, 159 mm track and the documented reduction ratio unless hardware requirements change.
+- The default and maximum wheel speed is 0.50 m/s. Keep firmware, UI, SDKs and documentation consistent. Preserve saved settings. Register quantization must never exceed the configured cap.
 - No autonomous motion at startup or after a fault. T800 and the firmware watchdog bypass soft stopping. Queries must not renew motion heartbeat.
 - Preserve automatic hill hold versus actual holding as separate states. Disabling hold releases outputs after stopping; confirm torque disable and retry failures.
 - OLED is optional. Use cached voltage and a nonblocking low-priority idle refresh, at most once per minute. Do not put OLED writes in the command loop.

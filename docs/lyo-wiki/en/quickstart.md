@@ -1,13 +1,16 @@
 # Quick start and web control
 
+Start development with [direct JSON communication](host.md): USB CDC needs Python + pyserial, and WS examples need no chassis SDK. Chassis CAN and Web peripheral CAN both use CAN 2.0A standard frames.
+
+
 1. Raise the drive wheels and check battery polarity and motor wiring. USB power alone does not supply the motors.
 2. Connect to Wi-Fi `Robot`, password `12345678`, unless saved network settings differ.
 3. Open `http://192.168.4.1`. Use the top-right button to switch English and Chinese. Only one language is shown at a time.
-4. Check ID1/ID2 feedback, temperatures, current validity and tilt. Start with a low speed and an explicit acceleration in m/s².
+4. Check ID42/ID41 feedback, temperatures, current validity and tilt. Start with a low speed and an explicit acceleration in m/s².
 5. Hold the joystick, W/A/S/D or arrow keys to drive. Motion automatically enables the drivers. Release to stop; Space requests a hard stop. The old STOP button has been removed.
 6. Verify directions, stopping and lost-connection behavior before a floor test.
 
-Wheel speed cannot exceed0.32m/s. With Soft stop enabled, releasing the controls ramps down using the selected acceleration. With it off, the target stops directly. Faults, T800 and watchdog expiry always disable directly.
+The maximum wheel speed is0.50m/s. With Soft stop enabled, releasing the controls ramps down using the selected acceleration. With it off, the target stops directly. Faults, T800 and watchdog expiry always disable directly.
 
 Auto hill hold allows normal driving. After stopping it holds wheel position at current register60. With auto hold off, stopping releases torque; firmware checks the disable register and retries failed releases. A pending release blocks new motion. Register60 does not mean60A.
 

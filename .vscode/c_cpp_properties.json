@@ -796,7 +796,7 @@
                 "ARDUINO_RUNNING_CORE=1",
                 "ARDUINO_EVENT_RUNNING_CORE=1",
                 "BOARD_HAS_PSRAM",
-                "ARDUINO_USB_CDC_ON_BOOT=1",
+                "ARDUINO_USB_CDC_ON_BOOT=0",
                 "WS_MAX_QUEUED_MESSAGES=4",
                 "ESP32_ARDUINO_LIB_BUILDER",
                 "ESP_MDNS_VERSION_NUMBER=\"1.8.2\"",

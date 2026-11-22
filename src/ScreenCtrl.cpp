@@ -117,6 +117,7 @@ bool ScreenCtrl::tryIdleFrame(const String& first,const String& second,const Str
     if(!screenReady)return false;
     I2cGuard guard(0);
     if(!guard.acquired)return false;
+    if(line_1==first && line_2==second && line_3==third && line_4==fourth)return true;
     line_1=first;line_2=second;line_3=third;line_4=fourth;
     updateFrame(); // Recursive guard succeeds immediately under the outer guard.
     return true;

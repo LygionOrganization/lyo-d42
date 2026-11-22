@@ -3,6 +3,7 @@ use std::time::Duration;
 fn run<T: Transport>(link: T, drive: bool) -> Result<()> {
     let mut robot = Client::new(link);
     println!("{}", robot.status()?);
+    // A dedicated USB/CAN controller can call robot.disable_wifi()? before driving.
     if drive {
         robot.drive_for(0.03, 0.0, 0.2, Duration::from_secs(1))?;
     }

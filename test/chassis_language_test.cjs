@@ -4,7 +4,12 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 try {
  const page=await browser.newPage(),errors=[],commands=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().endsWith('/api/cmd'))commands.push(r.postData())});
- await page.route('**/api/chassis',route=>route.fulfill({json:{state:'disabled',max_speed:0.32,timeout_ms:3000,current:200,can_id:1,min_duty:.1,sta_rssi:-50,ap_clients:1,tilt:{valid:true,roll:0,pitch:0},wheels:[{id:1,valid:true,mps:0,voltage:20,temperature_c:36,current_valid:true,current_raw:123},{id:2,valid:true,mps:0,voltage:20,temperature_c:37,current_valid:true,current_raw:125}]}}));
+ await page.route('**/api/chassis',route=>route.fulfill({json:{state:'disabled',max_speed:0.45,timeout_ms:3000,current:200,can_id:1,min_duty:.1,sta_rssi:-50,ap_clients:1,channel:6,tilt:{valid:true,roll:0,pitch:0},wheels:[{id:42,valid:true,mps:0,voltage:20,temperature_c:36,current_valid:true,current_raw:123},{id:41,valid:true,mps:0,voltage:20,temperature_c:37,current_valid:true,current_raw:125}]}}));
+ await page.routeWebSocket('**/ws',ws=>ws.onMessage(text=>{
+  const c=JSON.parse(text);
+  if(c.control==='arm')ws.send(JSON.stringify({control:'armed',session:1,now:1000,nonce:c.nonce}));
+  if(c.control==='ping')ws.send(JSON.stringify({control:'pong'}));
+ }));
  await page.goto('http://127.0.0.1:8765');await page.waitForFunction(()=>document.querySelector('#driveTemperature').textContent.includes('36'));
  const checkWiki=async(en)=>{
   const path='reference/robots/lyo-d42/',locale=en?'en/':'';

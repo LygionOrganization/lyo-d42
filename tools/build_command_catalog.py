@@ -172,7 +172,7 @@ notes = {
 413:('mac 为冒号分隔的 MAC；data 为转义的 JSON 字符串。使用 250 字节补零帧，不能任意发送大对象。','mac is colon-separated; data is an escaped JSON string. Uses a zero-padded 250-byte frame, not arbitrary large objects.'),
 414:('mac 为对端 MAC 地址；先确认双方 Wi-Fi 信道相同。','mac is the peer MAC; both devices must use the same Wi-Fi channel.'),
 415:('fake 为兼容应用的模拟 MAC 开关；常规通信保持 0。','fake is a synthetic MAC option for legacy applications; keep 0 for normal communication.'),
-501:('CAN 档；id 为标识符，ext=0 标准帧/1 扩展帧，data 最多 8 个 0–255 字节；默认 500 kbps。','CAN switch position; id is identifier, ext=0 standard/1 extended, data at most eight bytes 0–255; default 500 kbps.'),
+501:('CAN 2.0A 标准数据帧，500 kbit/s；id 为 0–2047，ext 省略或为 0/false，data 为 0–8 个 0–255 字节。发送成功仅表示本地驱动接受，不代表外设执行。','CAN 2.0A standard data frames at 500 kbit/s; id 0–2047, ext omitted or 0/false, data 0–8 bytes in 0–255. Success means local driver acceptance, not peripheral execution.'),
 600:('立即重启，连接中断；可能无法收到执行回复。','Restarts immediately and disconnects; an execution reply may not arrive.'),
 601:('清空 NVS 设置；与任务文件系统不同。此操作不可撤销。','Erases NVS settings, separate from mission storage. Irreversible.'),
 604:('echo/uart/usb 为 0 或 1；关闭 usb 后 USB 不再输出结果。','echo/uart/usb are 0 or 1; disabling usb suppresses USB result output.'),

@@ -3,14 +3,19 @@
 #include <cstdint>
 #include <algorithm>
 namespace lyo_d42 {
+constexpr uint8_t wheelIds[2]={42,41}; // Logical left, right; physical bus addresses.
 constexpr double pi=3.14159265358979323846;
-constexpr double track=0.159, diameter=0.069, gear=5.1818181818182;
+constexpr double track=0.159, diameter=0.069, gear=3.7;
 constexpr double stepsPerMeter=3200*gear/(pi*diameter);
 constexpr double speedUnit=50; // driver register: 50 microsteps/s
-constexpr double maxSpeed=0.32;
+constexpr double defaultSpeed=0.50;
+constexpr double maxSpeed=0.50; // Maximum wheel speed in m/s.
 constexpr long maxSpeedRegister=long(maxSpeed*stepsPerMeter/speedUnit); // Floor: quantization must not exceed the cap.
 inline double rpmToMps(double rpm) { return rpm*pi*diameter/60; }
-inline int16_t speedRegister(double mps) { return int16_t(std::clamp(std::lround(mps*stepsPerMeter/speedUnit),-maxSpeedRegister,maxSpeedRegister)); }
+inline int16_t speedRegister(double mps,double maximum=maxSpeed) {
+  const long cap=long(std::clamp(maximum,0.0,maxSpeed)*stepsPerMeter/speedUnit);
+  return int16_t(std::clamp(std::lround(mps*stepsPerMeter/speedUnit),-cap,cap));
+}
 inline double speedMps(int16_t reg) { return reg*speedUnit/stepsPerMeter; }
 inline void limit(double& left,double& right,double maximum) {
   double peak=std::max(std::abs(left),std::abs(right));

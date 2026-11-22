@@ -1,11 +1,6 @@
-# ESP-NOW Communication
+# ESP-NOW communication
 
-The web JSON sender is covered by Playwright tests for recipient selection, invalid JSON,
-UTF-8 and escaped-request limits, multiple peers/broadcast, raw T413 data, partial failures
-without retries, preserved forms across language/peer updates, mobile layout and JavaScript
-errors. UI host tests and `pio run` pass; actual radio behavior remains unverified.
-
-This section applies to this repository's Lyo-D42 firmware. The standalone RoboCore S3 product still requires a port. Factory defaults enable reception and disable JSON control. Devices must share a Wi-Fi channel; joining a router may change the STA channel.
+This section applies to this repository's Lyo-D42 firmware. Factory defaults enable reception and disable JSON control. Devices must share a Wi-Fi channel; joining a router may change the STA channel.
 
 | T | Example | Behavior |
 | --- | --- | --- |
@@ -15,7 +10,7 @@ This section applies to this repository's Lyo-D42 firmware. The standalone RoboC
 | 416 | `{"T":416,"enable":true,"allow_all":false,"macs":["AA:BB:CC:DD:EE:FF"]}` | Separate control permission. macs replaces the allowlist of previously added unicast peers. Omitted fields retain their values. |
 | 416 | `{"T":416,"mac":"AA:BB:CC:DD:EE:FF","allowed":true}` | Patch one authorization; allowed=false removes it. Supports allowlists larger than one 255-byte command. |
 | 417 | `{"T":417,"enable":true}` | Flash spotlight for about 80 ms and restore brightness. Does not enable motors or renew heartbeat. |
-| 418 | `{"T":418,"enable":false}` | Persist buzzer preference. Lyo-D42 has no independent buzzer and stays silent; GPIO21 remains the spotlight pin. Reserved for a future RoboCore S3 port. |
+| 418 | `{"T":418,"enable":false}` | Persist buzzer preference. Lyo-D42 has no independent buzzer and stays silent; GPIO21 remains the spotlight pin.  |
 | 419 | `{"T":419,"macs":["FF:FF:FF:FF:FF:FF"],"text":"Hello"}` | Send text to one or more recipients. results reports accepted per MAC, meaning stack submission, not confirmed delivery. |
 | 420 | `{"T":420,"after":0}` | Read mode, enable, allow_all, macs, peers, led, buzzer, buzzer_supported, ready, channel, dropped, oldest, latest and up to six events after a sequence number. |
 | 421 | `{"T":421,"offset":0}` | Export up to six settings; continue at next if present. Includes Wi-Fi passwords: store securely. |
@@ -51,7 +46,7 @@ The radio callback only copies to a 16-entry RAM FIFO; overflow rejects newest a
 
 Use reliable:true and rid for settings and send commands to select the existing eight-entry reliable command FIFO and match results. Overflow rejects newest. Query state after timeout before retrying. Host commands remain limited to 255 UTF-8 bytes; the UI splits recipients and allowlist updates. Read-only HTTP polling is available at GET /api/espnow?after=10 without using a control command slot.
 
-T400, T411, T414, T416, T417, T418, T604 and T809 settings persist in boot.mission. Singleton T values update at their original position and remove old duplicates; T414 matches T+MAC. Identical saves do not rewrite flash. Chat, motion, current spotlight brightness and hill hold state do not persist. T809 saves all chassis configuration fields. Application settings never read, write or migrate old NVS. First startup creates default mission settings. Boot restores peers before control permissions and settings do not start motion.
+T400, T411, T414, T416, T417, T418, T604 and T809 settings persist in boot.mission. Singleton T values update at their original position and remove old duplicates; T414 matches T+MAC. Identical saves do not rewrite flash. Chat, motion, current spotlight brightness and hill hold state do not persist. T809 saves all chassis configuration fields. First startup creates default mission settings. Boot restores peers before control permissions and settings do not start motion.
 
 Export a portable boot.mission on the page and import it on another device. GET /api/boot-config?offset=0 matches T421. Only the listed settings are exported; system boot remains protected in the mission editor. Import invokes the JSON APIs one at a time: peers first, permissions next, Wi-Fi last. Wi-Fi may disconnect the page. Import merges by key and does not remove other peers on the target. Partial imports retain completed changes; query before continuing. Files start with an intro line followed by one JSON object per line. Hardware MAC, chat records and motion commands are excluded.
 
@@ -61,10 +56,13 @@ Validation uses simulated host and browser devices. Radio operation, USB congest
 
 Settings use write temporary file, close and read back, then rename over the committed file. Short writes, mismatched readback and rename errors reject the update and preserve the committed file. Startup never promotes leftover .tmp files. boot.mission is limited to 16 KiB. Semantically identical settings, including different JSON key order, avoid flash writes; missing defaults merge in one commit.
 
-T411, T416, T417, T418, T604 and T809 commit before changing runtime state; failure leaves the previous values. T414 first checks radio peer registration and rolls a newly added peer back if saving fails. A radio rollback failure returns boot_save_failed_peer_rollback_failed without granting control. If Wi-Fi saves successfully but AP application fails, the response includes saved:true and ok:false; the saved configuration remains available on restart.
+T411, T416, T417, T418, T604 and T809 commit before changing runtime state; failure leaves the previous values. T414 first checks radio peer registration and rolls a newly added peer back if saving fails. A radio rollback failure returns boot_save_failed_peer_rollback_failed without granting control. Wi-Fi configuration returns saved:true and reboot_required:true. Restart to apply in the background; inspect /api/info for runtime status.
 
-The Lyo-D42 application uses boot.mission as the sole store for current settings; T809 no longer writes NVS as well. Application settings exclusively use mission; old NVS is neither read nor migrated. Boot replay writes neither files nor NVS and never resumes motion. It restores Wi-Fi, peers, other settings and permissions in that order, ignores blank lines, continues past bad lines and uses the last singleton occurrence. Startup only handles a configuration allowlist, for current Wi-Fi, ESP-NOW and chassis settings. Motion, task loops and other runtime commands in boot.mission are not executed; invoke user tasks explicitly with T308. Corruption or an application error disables ESP-NOW JSON control and exposes boot_restore_ok:false in /api/info.
+The Lyo-D42 application uses boot.mission as the sole store for current settings. Application settings exclusively use mission; Boot replay writes neither files nor NVS and never resumes motion. It restores Wi-Fi, peers, other settings and permissions in that order, ignores blank lines, continues past bad lines and uses the last singleton occurrence. Startup only handles a configuration allowlist, for current Wi-Fi, ESP-NOW and chassis settings. Motion, task loops and other runtime commands in boot.mission are not executed; invoke user tasks explicitly with T308. Corruption or an application error disables ESP-NOW JSON control and exposes boot_restore_ok:false in /api/info.
 
 A filesystem mount failure preserves existing data instead of formatting. Automatic first-use initialization requires the entire filesystem partition to contain 0xFF. /api/info exposes filesystem_ready. If saved Wi-Fi cannot be applied, a temporary default Robot AP provides diagnostics without overwriting the saved configuration. An explicitly saved Wi-Fi-off setting is preserved. T601 is unsupported; filesystem erasure still requires explicit T602.
 
 Typical Web allowlists now commit with one T416 instead of clearing and saving each peer. Lists exceeding the 255-byte command limit still use multiple steps, with JSON control disabled until complete. Batch imports also commit per command rather than as a single transaction; completed settings survive interruption. Fault-injection tests cover short/corrupt writes, readback/rename failures, leftover staging files and unchanged parameters after a rejected save. Physical flash power-cut timing remains unverified on hardware.
+
+
+[Wi-Fi diagnostics, wired radio shutdown and session protocol](wifi.md).

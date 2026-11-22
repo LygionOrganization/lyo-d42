@@ -58,12 +58,12 @@ def main():
     for n in ("bootloader.bin","partitions.bin","firmware.bin"):
         if digest(image_paths[n])!=digest(build/n):raise SystemExit("Download tool firmware is stale")
     manifest = {"product": "Lyo-D42", "version": VERSION, "release_status": "final",
-                "hardware_validated": False, "board": "ESP32-S3 8MB flash / 8MB OPI PSRAM",
+                "hardware_validated": RELEASE["hardware_validated"], "hardware_checks": RELEASE.get("hardware_checks",{}), "max_speed_mps": RELEASE["max_speed_mps"], "board": "ESP32-S3 8MB flash / 8MB OPI PSRAM",
                 "firmware": {name: {"offset": offset, "bytes": image_paths[name].stat().st_size,
                                     "sha256": digest(image_paths[name])} for name, offset in offsets.items()},
                 "build_inputs": {p.relative_to(ROOT).as_posix(): digest(p) for p in sorted(inputs)}}
     artifacts = {}
-    fw_readme = f"""Lyo-D42 {VERSION} final software release (not hardware qualified)
+    fw_readme = f"""Lyo-D42 {VERSION} firmware release
 ESP32-S3, 8 MB flash. Use these offsets in the ESP32-S3 flash tool:
 bootloader.bin 0x0
 partitions.bin 0x8000
@@ -73,7 +73,7 @@ Never write firmware.bin at 0x0. Disconnect motor power during recovery.
 Erasing flash removes saved network settings, chassis settings and missions.
 After recovery query state first, then test low-speed operation with wheels raised.
 See the matching source package docs/RELEASE_VALIDATION.md and docs/UPSTREAM.md.
-Licenses: project GPLv3 (LICENSE), inherited RoboCore AGPLv3 (LICENSE-AGPL).
+Licenses and notices: LICENSE, LICENSE-AGPL and the licenses directory.
 Retain individual library notices from the matching source distribution.
 """
     firmware_extra={"manifest.json": json.dumps(manifest, indent=2), "README.txt": fw_readme,
@@ -87,8 +87,15 @@ Retain individual library notices from the matching source distribution.
         base = ROOT / "sdk" / lang
         artifacts[lang + "-sdk"] = archive(lang + "-sdk", sources(base), base, f"Lyo-D42-{lang}-sdk/")
     paths = [ROOT / p for p in ("README.md", "README.zh-CN.md", "AGENTS.md", "LICENSE", "LICENSE-AGPL", "release.json", "platformio.ini", ".gitignore")]
-    for folder in ("src", "include", "lib", "web", "sdk", "test", "tools", "docs", "models", "examples", "python_example", "arduino_example"):
+    for folder in ("src", "include", "lib", "web", "sdk", "test", "tools", "docs", "models", "examples", "arduino_example"):
         paths.extend(sources(ROOT / folder))
+    # Ship the product sources, documentation and build tools.
+    excluded_docs={"LYO_D42_BOOT_PANIC_FIX.md","LYO_D42_GEAR_UPDATE.md","LYO_D42_SPEED_TEST.md","LYO_D42_WEBSOCKET_FIX.md","LYO_D42_WIFI_VALIDATION.md"}
+    excluded_tools={"prepare_robocore_wiki.py","package_robocore_firmware.py","install_robocore_wiki.py","package_source.py","build_api_reference.py","build_example_tutorials.py","create_examples.py","check_examples.py","example_setup.py"}
+    paths=[p for p in paths if not (
+        p.relative_to(ROOT).parts[0] in {"python_example","arduino_example"}
+        or "internal" in p.relative_to(ROOT).parts or "robocore-wiki" in p.parts or p.name.startswith("ROBOCORE_")
+        or p.name in excluded_docs or p.name in excluded_tools)]
     artifacts["source"] = archive("source", paths, ROOT, "Lyo-D42/")
     manifest["artifacts"] = {f"Lyo-D42-{VERSION}-{k}.zip": v for k, v in artifacts.items()}
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

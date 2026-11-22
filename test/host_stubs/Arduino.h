@@ -18,9 +18,16 @@ class FakeUsb {
  public:
   int space = 64;
   bool connected = true, drain = false;
+  uint32_t refillPeriod = 0, lastRefill = 0;
   std::string output;
   explicit operator bool() const { return connected; }
-  int availableForWrite() { if (drain) space = 64; return space; }
+  int availableForWrite() {
+    if (drain || (refillPeriod && millis() - lastRefill >= refillPeriod)) {
+      space = 64;
+      lastRefill = millis();
+    }
+    return space;
+  }
   size_t write(const uint8_t* data, size_t count) {
     assert(count <= static_cast<size_t>(space));
     space -= static_cast<int>(count); output.append(reinterpret_cast<const char*>(data), count); return count;

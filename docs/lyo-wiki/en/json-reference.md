@@ -4,13 +4,13 @@ Choose a function and expand it to copy a complete JSON command. Parameter notes
 
 Start with the [JSON interface guide](api.md) for transports, high-frequency/reliable slots and result handling.
 
-Extension examples use ID3 / ID4: replace them with your actual IDs. ID1 / ID2 are chassis wheels; broadcast writes to0 /254 are protected. Node, servos and external UI modules require additional hardware.
+Extension examples use ID3 / ID4: replace them with your actual IDs. ID42 / ID41 are chassis wheels; broadcast writes to0 /254 are protected. Node, servos and external UI modules require additional hardware.
 
 Motion examples move hardware; configuration and ID examples change devices. Check the target and parameters before sending.
 
 ## Chassis motion, hold and spotlight {#chassis}
 
-Wheel speed is capped at **0.32 m/s**. Stream velocity through the high-frequency slot; use the reliable slot for position tasks and settings. T800 bypasses the queues and has no execution ACK.
+The maximum wheel speed is **0.50 m/s**. Stream velocity through the high-frequency slot; use the reliable slot for position tasks and settings. T800 bypasses the queues and has no execution ACK.
 
 ??? example "T800 · Stop and disable"
 
@@ -58,7 +58,7 @@ Wheel speed is capped at **0.32 m/s**. Stream velocity through the high-frequenc
     {"T":805,"distance":0.1,"speed":0.03,"reliable":true,"accel_mps2":0.2}
     ```
 
-    Start relative motion at rest; speed0.005..max_speed and no more than0.32m/s. accel_mps2 is0.01–5m/s², converted to native driver acceleration. Continue T810 during the task.
+    Start relative motion at rest; speed0.005..max_speed and no more than0.50m/s (raise the configured limit first). accel_mps2 is0.01–5m/s², converted to native driver acceleration. Continue T810 during the task.
 
 ??? example "T806 · Turn"
 
@@ -66,7 +66,7 @@ Wheel speed is capped at **0.32 m/s**. Stream velocity through the high-frequenc
     {"T":806,"degrees":90,"speed":0.03,"reliable":true,"accel_mps2":0.2}
     ```
 
-    Start relative motion at rest; speed0.005..max_speed and no more than0.32m/s. accel_mps2 is0.01–5m/s², converted to native driver acceleration. Continue T810 during the task.
+    Start relative motion at rest; speed0.005..max_speed and no more than0.50m/s (raise the configured limit first). accel_mps2 is0.01–5m/s², converted to native driver acceleration. Continue T810 during the task.
 
 ??? example "T807 · Spotlight"
 
@@ -87,10 +87,10 @@ Wheel speed is capped at **0.32 m/s**. Stream velocity through the high-frequenc
 ??? example "T809 · Chassis configuration"
 
     ```json
-    {"T":809,"can_id":1,"max_speed":0.32,"min_duty":0.1,"timeout_ms":3000,"current":200,"reliable":true}
+    {"T":809,"can_id":1,"max_speed":0.5,"min_duty":0.1,"timeout_ms":3000,"current":200,"reliable":true}
     ```
 
-    Save supplied fields while disabled. max_speed is capped at0.32m/s; timeout_ms is100–60000, default3000.
+    Save supplied fields while disabled. max_speed maximum and default are0.50m/s; timeout_ms is100–60000, default3000.
 
 ??? example "T810 · Heartbeat"
 
@@ -174,7 +174,7 @@ See [ESP-NOW communication](esp-now.md) for pairing, permissions, chat and delet
     {"T":418,"enable":false,"reliable":true}
     ```
 
-    Persist buzzer setting. Lyo-D42 has no independent buzzer and stays silent; reserved for a RoboCore S3 port.
+    Persist buzzer setting. Lyo-D42 has no independent buzzer and stays silent.
 
 ??? example "T419 · Send ESP-NOW chat message"
 
@@ -223,10 +223,10 @@ See [ESP-NOW communication](esp-now.md) for pairing, permissions, chat and delet
 ??? example "T400 · Configure Wi-Fi"
 
     ```json
-    {"T":400,"mode":1,"ap_ssid":"LYgion","ap_password":"12345678","channel":1,"sta_ssid":"ssid","sta_password":"password","reliable":true}
+    {"T":400,"mode":1,"ap_ssid":"LYgion","ap_password":"12345678","sta_ssid":"ssid","sta_password":"password","reliable":true}
     ```
 
-    mode=0 disables Wi-Fi, 1 enables AP+STA. STA connects asynchronously; failed connections retain settings. GET /api/info reports state and IP. Use a 2.4 GHz router network.
+    SSID/passwords are stored in boot.mission; restart for automatic channel selection. Legacy channel is ignored. mode=0 disables radio; runtime:true makes this temporary.
 
 ??? example "T401 · Read Wi-Fi configuration"
 
@@ -875,10 +875,10 @@ Use T800–811 for normal driving. Raw stepper debugging takes control away from
 ??? example "T501 · Send CAN frame"
 
     ```json
-    {"T":501,"id":291,"ext":0,"data":[17,34,51],"reliable":true}
+    {"T":501,"id":291,"ext":false,"data":[17,34,51],"reliable":true}
     ```
 
-    CAN switch position; id is identifier, ext=0 standard/1 extended, data at most eight bytes 0–255; default 500 kbps.
+    CAN 2.0A standard data frames at 500 kbit/s; id 0–2047, ext omitted or 0/false, data 0–8 bytes in 0–255. Success means local driver acceptance, not peripheral execution.
 
 ??? example "T399 · Erase filesystem"
 

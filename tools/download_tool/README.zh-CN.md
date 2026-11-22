@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-解压即用，无需安装 Python 或 PlatformIO。适用于 ESP32-S3、8 MB Flash 的 Lyo-D42；不是通用 RoboCore 固件工具。工具界面支持中文和英文。
+解压即用，无需安装 Python 或 PlatformIO。适用于 ESP32-S3、8 MB Flash 的 Lyo-D42。工具界面支持中文和英文。
 
 1. 完整解压 ZIP，保持 exe、_internal 和 bin 等文件夹在一起。
 2. 断开底盘动力电源，通过 USB 数据线连接主板。关闭占用串口的终端。

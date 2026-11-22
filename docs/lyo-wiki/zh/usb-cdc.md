@@ -6,7 +6,11 @@
 - **Type-C UART**：板载USB转串口，连接UART0，固件JSON通信波特率 **1000000**。该口也用于自动下载。UART0默认不输出反馈，SDK的uart模式会先发送T604开启回复。
 - 不要混淆主控USB/UART和电机TTL总线（UART1 TX4/RX5）。不要在连接上位机时占用电机总线针脚。烧录期间关闭上位机和串口监视器。
 
-## 安装与只读检查
+## 直接 JSON：推荐入门
+
+USB CDC 只需在 venv 安装 `pyserial`，无需底盘 SDK；`json` 属于 Python 标准库。先通过 [直接 JSON 上手](host.md) 的最小程序发送 `{"T":808,"rid":1}` 并读取对应回复，再运行源码 `examples/python/usb_cdc/` 的呼吸灯、低速运动和反馈例程。只需改代码顶部 COM 口，不使用命令行参数。每条 JSON 以换行结束。
+
+## 可选 SDK 安装与只读检查
 
 从[上位机页面](host.md)下载源码/SDK，解压后进入项目目录：
 
@@ -90,3 +94,12 @@ cargo run --manifest-path sdk/rust/Cargo.toml --example control -- uart COM8
 - 有日志但无回复：检查换行、rid、UART波特率和T604回复配置。
 - 超时后先查询T808；不要自动重发T805/T806，以免执行两次。
 - 电流raw为空：当前驱动固件可能不支持寄存器69–70；不能将空值当0A。
+
+
+[Wi-Fi 辅助调试、关闭无线及会话协议](wifi.md)。
+
+## 连续发送 JSON
+
+每条指令以换行结束。所有高频指令共用一个待执行槽，中间目标可被后来的其他类型指令覆盖。需要确认执行结果时使用带独立 rid 的可靠请求。T808 返回 boot_id（每次启动重新生成）、uptime_ms、reset_reason 及 usb_rx_lost_bytes（本次启动后 CDC 驱动报告的溢出字节数）。运行 `python tools/diagnostics/usb_cdc_stress.py COM10 --seconds 180 --rate 0` 可不限频混合发送只读查询，并在开始和结束时核对 boot_id。
+
+压测每秒显示区间频率，结束时显示全程平均。TX 是电脑每秒写入串口的完整 JSON 指令数；RX 是每秒收到的完整 T604（T603 的回复）和 T740 JSON 条数。invalid_lines 统计无法解析的非空行。高频槽会覆盖待执行指令，因此两者可以不同。新版支持简短健康查询 `{"T":808,"brief":true,"rid":1}`。若只能收到 T603 的短回复，脚本仍测试频率，并标明无法核验重启和溢出。

@@ -46,15 +46,15 @@ def main():
                   if zh else 'Choose a function and expand it to copy a complete JSON command. Parameter notes stay with each function.'), '',
                  ('第一次调用先看 [JSON 接口使用指南](api.md)，其中说明发送方式、高频槽、可靠槽和结果读取。'
                   if zh else 'Start with the [JSON interface guide](api.md) for transports, high-frequency/reliable slots and result handling.'), '',
-                 ('外接设备示例使用 ID3 / ID4，按实际设备修改；ID1、ID2 是底盘车轮，0 / 254 广播写入受保护。Node、舵机及外接 UI 模块需另行连接。'
-                  if zh else 'Extension examples use ID3 / ID4: replace them with your actual IDs. ID1 / ID2 are chassis wheels; broadcast writes to0 /254 are protected. Node, servos and external UI modules require additional hardware.'), '',
+                 ('外接设备示例使用 ID3 / ID4，按实际设备修改；ID42、ID41 是底盘车轮，0 / 254 广播写入受保护。Node、舵机及外接 UI 模块需另行连接。'
+                  if zh else 'Extension examples use ID3 / ID4: replace them with your actual IDs. ID42 / ID41 are chassis wheels; broadcast writes to0 /254 are protected. Node, servos and external UI modules require additional hardware.'), '',
                  ('运动示例会使设备动作；配置和改 ID 示例会更改设备。复制后核对目标和参数再发送。'
                   if zh else 'Motion examples move hardware; configuration and ID examples change devices. Check the target and parameters before sending.'), '']
         for group, title_zh, title_en, commands in GROUPS:
             lines += [f'## {title_zh if zh else title_en} {{#{group}}}', '']
             if group == 'chassis':
-                lines += [('底盘轮速上限 **0.32 m/s**。连续速度用高频槽；定距、定角和配置用可靠槽。T800 强制停止绕过排队，不等待执行 ACK。'
-                           if zh else 'Wheel speed is capped at **0.32 m/s**. Stream velocity through the high-frequency slot; use the reliable slot for position tasks and settings. T800 bypasses the queues and has no execution ACK.'), '']
+                lines += [('底盘最高轮速 **0.50 m/s**。连续速度用高频槽；定距、定角和配置用可靠槽。T800 强制停止绕过排队，不等待执行 ACK。'
+                           if zh else 'The maximum wheel speed is **0.50 m/s**. Stream velocity through the high-frequency slot; use the reliable slot for position tasks and settings. T800 bypasses the queues and has no execution ACK.'), '']
             if group == 'espnow':
                 lines += [('配对、授权、聊天及删除流程见 [ESP-NOW 通信](esp-now.md)。'
                            if zh else 'See [ESP-NOW communication](esp-now.md) for pairing, permissions, chat and deletion.'), '']

@@ -20,5 +20,6 @@ else:
     link = WebSocketTransport(args.address)
 with Client(link) as robot:
     print(robot.status())
+    # For a dedicated USB/CAN controller, call robot.disable_wifi() before driving.
     if args.drive:
         robot.drive_for(.03, 0, .2, 1)

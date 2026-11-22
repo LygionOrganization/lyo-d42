@@ -24,10 +24,17 @@ with Client(SerialTransport('COM7')) as robot:
 
 Methods: `status()`, `twist(v,w,accel_mps2,soft_stop=True)`, `wheels(left,right,accel_mps2,soft_stop=True)`, `move(distance,speed,accel_mps2)`, `turn(degrees,speed,accel_mps2)`, `heartbeat()`, `hill_hold(bool)`, `light(0..1)`, `set_timeout(ms)`, `stop()` and low-level `request(dict)`.
 
-Wheel speed is limited to 0.32 m/s, acceleration to 0.01–5 m/s². CAN acceleration is quantized to 0.01 m/s² and limited to 2.54; distance is limited by an int16 millimeter field, and angle by int16 centidegrees. `request` exposes generic JSON commands on JSON transports; CAN supports T800–811, with T809 limited to timeout configuration in this SDK. Other configuration is available through HTTP/USB/UART/WebSocket.
+Wheel speed is limited to 0.50 m/s, acceleration to 0.01–5 m/s². CAN acceleration is quantized to 0.01 m/s² and limited to 2.54; distance is limited by an int16 millimeter field, and angle by int16 centidegrees. `request` exposes generic JSON commands on JSON transports; CAN supports T800–811, with T809 limited to timeout configuration in this SDK. Other configuration is available through HTTP/USB/UART/WebSocket.
 
 There is no background heartbeat. Call motion/heartbeat at a period shorter than the configured firmware timeout (default 3 s; examples use 100 ms). Position moves and soft stopping also require heartbeat. `drive_for` ends with a hard stop, not a soft stop. For a soft stop, send `twist(0,0,accel,True)` and continue heartbeat until stopped. `stop` confirms transmission, not mechanical stopping. `close` closes the transport and does not stop another controller's motion. Only one controller should own a chassis.
 
 Serial/WS requests match rid. HTTP 202 means queued and the SDK polls the shared result slot. CAN state is assembled from ACK plus three feedback frames; it has less detail than JSON (no tilt, temperatures, config or state name). Firmware 1.0.0 is required for the current-feedback frame. Error/timeout raises; no automatic retry. Current feedback is raw, with a validity flag, not calibrated amperes.
 
 Tests: `python -m unittest discover -s sdk/python/tests -v` with `PYTHONPATH=sdk/python`.
+
+
+Network transports use an explicit session handshake, sequence and 200 ms freshness limit. Wireless ownership has an independent 500 ms watchdog. Never retry failed motion automatically. Use `disable_wifi()` over USB/CAN to disable Wi-Fi and ESP-NOW until reboot (CAN op 13). See [network protocol](../../docs/LYO_D42_WIFI_EN.md).
+
+The session clock is anchored when the handshake reply arrives, and the returned sequence is retained. Opening a WebSocket alone does not reserve motion control. Another active controller produces a busy error; the transport never retries motion automatically.
+
+CAN uses CAN 2.0A standard 11-bit data frames at500 kbit/s. Request ID is0x600+node, ACK is0x580+node, status IDs are0x180/0x280/0x380+node (node1..127). Byte0 is an8-bit sequence; byte1 is op (request bit7 selects reliable). Responses clear bit7. Match node, sequence and op; keep one outstanding transaction per node. Update the CAN host and firmware together; the previous extended-ID wire format is not accepted. SLCAN uses lowercase `t` with three hex ID digits.

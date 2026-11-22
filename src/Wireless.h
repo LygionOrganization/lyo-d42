@@ -27,6 +27,11 @@ static uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 class Wireless{
     public:
+        void startNetworkTask();
+        void setNetworkReadyCallback(void (*callback)()) { networkReadyCallback=callback; }
+        void networkTick();
+        struct NetworkStatus { String ap, sta, state, phase, ssid; int channel=0, staRssi=1, apRssi=1; bool busy=false; };
+        NetworkStatus networkStatus();
         bool setAP(String ssid, String password, int wifiChannel);
         bool setSTA(String ssid, String password);
         bool setWifiMode(int mode, String ap_ssid, String ap_password, int wifiChannel, String sta_ssid, String sta_password);
@@ -59,8 +64,20 @@ class Wireless{
         void setEventCallback(void (*callback)(const JsonDocument&)) { eventCallback = callback; }
         void addMacToPeer(uint8_t mac[6]);
     private:
+        struct WifiConfig { int mode; char ap[33], pass[64], sta[33], password[64]; };
+        QueueHandle_t configQueue=nullptr;
+        std::mutex networkMutex;
+        NetworkStatus cached;
+        WifiConfig active{};
+        uint32_t networkAt=0;
+        int phase=0, selectedChannel=1;
+        bool connectedOnce=false, everConnected=false;
+        std::atomic<bool> radioReady{false}, requestedLongRange{false};
         struct Packet { uint8_t mac[6]; char text[250]; };
-        QueueHandle_t rxQueue = nullptr;
+        std::atomic<QueueHandle_t> rxQueue{nullptr};
+        void (*networkReadyCallback)()=nullptr;
+        bool servicesStarted=false;
+        bool radioPeerExists(const uint8_t* mac); // Caller holds mutex.
         std::recursive_mutex mutex;
         std::atomic<int> receiveMode{1};
         bool initialized = false, jsonEnabled = false, allowAll = false, ledNotice = false, buzzerNotice = false;

@@ -41,17 +41,18 @@ bool LyoD42::prepareMotors() {
   // The product has exactly two required bus devices. Never scan or require a Node.
   if(!setMode(1)) return false;
   for(int i=0;i<2;++i) {
-    turnaround(); accMultiplier_[i]=driver_.readByte(i+1,86);
-    if(driver_.getLastError()!=0 || accMultiplier_[i]<0) return motorError(i+1,"acceleration_read_failed");
-    if(accMultiplier_[i]==0) return motorError(i+1,"acceleration_multiplier_zero");
+    turnaround(); accMultiplier_[i]=driver_.readByte(lyo_d42::wheelIds[i],86);
+    if(driver_.getLastError()!=0 || accMultiplier_[i]<0) return motorError(lyo_d42::wheelIds[i],"acceleration_read_failed");
+    if(accMultiplier_[i]==0) return motorError(lyo_d42::wheelIds[i],"acceleration_multiplier_zero");
   }
   return readFeedback();
 }
 bool LyoD42::setMode(uint8_t mode) {
   bool ok=true;
-  for(int i=1;i<=2;++i) {
+  for(int index=0;index<2;++index) {
+    const int i=lyo_d42::wheelIds[index];
     turnaround(); if(!good(driver_.EnableTorque(i,0))) { ok=motorError(i,"disable_ack_failed"); continue; }
-    torque_[i-1]=false;
+    torque_[index]=false;
     // Lock before changing mode: runtime changes must not wear EEPROM.
     turnaround(); if(!good(driver_.LockEprom(i))) { ok=motorError(i,"lock_ack_failed"); continue; }
     turnaround(); if(!good(driver_.SetMode(i,mode))) ok=motorError(i,"mode_ack_failed");
@@ -60,23 +61,23 @@ bool LyoD42::setMode(uint8_t mode) {
 }
 bool LyoD42::speed(double left,double right,uint8_t acceleration) {
   if(left==0 && right==0 && stopSent_) return true;
-  u8 ids[]={1,2},a[]={acceleration,acceleration};
-  s16 v[]={lyo_d42::speedRegister(left),s16(-lyo_d42::speedRegister(right))};
+  u8 ids[]={lyo_d42::wheelIds[0],lyo_d42::wheelIds[1]},a[]={acceleration,acceleration};
+  s16 v[]={lyo_d42::speedRegister(left,maxSpeed_),s16(-lyo_d42::speedRegister(right,maxSpeed_))};
   u16 c[]={uint16_t(v[0]?current_:0),uint16_t(v[1]?current_:0)};
   // A driver may interpret velocity 0 as maximum speed. Disable each zero
   // wheel before transmitting targets; only enable wheels with nonzero targets.
   for(int i=0;i<2;++i) if(v[i]==0 && torque_[i]) {
-    turnaround(); if(!good(driver_.EnableTorque(i+1,0))) return motorError(i+1,"disable_ack_failed");
+    turnaround(); if(!good(driver_.EnableTorque(lyo_d42::wheelIds[i],0))) return motorError(lyo_d42::wheelIds[i],"disable_ack_failed");
     torque_[i]=false;
   }
   const bool active[]={v[0]!=0,v[1]!=0};
   turnaround(); driver_.SyncWriteSpe(ids,2,v,a,c);
   for(int i=0;i<2;++i) if(active[i] && !torque_[i]) {
-    turnaround(); if(!good(driver_.EnableTorque(i+1,1))) return motorError(i+1,"enable_failed");
+    turnaround(); if(!good(driver_.EnableTorque(lyo_d42::wheelIds[i],1))) return motorError(lyo_d42::wheelIds[i],"enable_failed");
     torque_[i]=true;
   }
   for(int i=0;i<2;++i) if(!active[i]) {
-    turnaround();if(!good(driver_.EnableTorque(i+1,0))) return motorError(i+1,"disable_ack_failed");
+    turnaround();if(!good(driver_.EnableTorque(lyo_d42::wheelIds[i],0))) return motorError(lyo_d42::wheelIds[i],"disable_ack_failed");
     torque_[i]=false;
   }
   appliedLeft_=left;appliedRight_=right;
@@ -86,9 +87,9 @@ bool LyoD42::speed(double left,double right,uint8_t acceleration) {
 bool LyoD42::disableOutputs() {
   bool ok=true;
   for(int i=0;i<2;++i) {
-    turnaround();bool ack=good(driver_.EnableTorque(i+1,0));
-    turnaround();int actual=driver_.readByte(i+1,40);
-    if(!ack || driver_.getLastError()!=0 || actual!=0) {ok=false;motorError(i+1,"release_not_confirmed");}
+    turnaround();bool ack=good(driver_.EnableTorque(lyo_d42::wheelIds[i],0));
+    turnaround();int actual=driver_.readByte(lyo_d42::wheelIds[i],40);
+    if(!ack || driver_.getLastError()!=0 || actual!=0) {ok=false;motorError(lyo_d42::wheelIds[i],"release_not_confirmed");}
     else torque_[i]=false;
   }
   releasePending_=!ok;releaseAt_=millis();return ok;
@@ -115,10 +116,11 @@ bool LyoD42::rampStep(uint32_t now) {
   return true;
 }
 void LyoD42::stop(const char* reason,bool disable) {
+  if(webOwner_ && strcmp(reason,"stopped")!=0){WebControl::revoke();webOwner_=0;}
   // Position mode must be cancelled before a zero-speed command can be used.
   if(position_) { if(!setMode(1)) ready_=false; position_=segment_=false; }
   // Disable first even if a previous diagnostic command changed zero semantics.
-  for(int id=1;id<=2;++id) {turnaround();driver_.EnableTorque(id,0);torque_[id-1]=false;}
+  for(int index=0;index<2;++index) { const int id=lyo_d42::wheelIds[index];turnaround();driver_.EnableTorque(id,0);torque_[index]=false;}
   ramp_=false;
   speed(0,0,50);
   disableOutputs(); // Final write is disable, and readback must confirm it.
@@ -135,13 +137,13 @@ bool LyoD42::enterHold() {
   if(!setMode(0)) { stop("hold_failed"); return false; }
   position_=true;
   if(!readFeedback()) { stop("hold_failed"); return false; }
-  u8 ids[]={1,2},a[]={50,50};
+  u8 ids[]={lyo_d42::wheelIds[0],lyo_d42::wheelIds[1]},a[]={50,50};
   u16 targets[]={u16(pos_[0]),u16(pos_[1])},speeds[]={1,1},currents[]={60,60};
   turnaround(); driver_.SyncWritePosEx(ids,2,targets,speeds,a,currents);
-  for(int id=1;id<=2;++id) {
+  for(int index=0;index<2;++index) { const int id=lyo_d42::wheelIds[index];
     turnaround();
     if(!good(driver_.EnableTorque(id,1))) { motorError(id,"hold_enable_failed");stop("hold_failed");return false; }
-    torque_[id-1]=true;
+    torque_[index]=true;
   }
   appliedLeft_=appliedRight_=0;left_=right_=remaining_=0;
   hold_=true;enabled_=true;segment_=false;stopSent_=false;state_="hill_hold";
@@ -158,17 +160,17 @@ bool LyoD42::readFeedback() {
   const bool pollCurrent=!currentSampled_ || uint32_t(millis()-currentReadAt_)>=500;
   for(int i=0;i<2;++i) {
     uint8_t data[12]={}; turnaround();
-    bool valid=driver_.Read(i+1,56,data,sizeof(data))==sizeof(data) && driver_.getLastError()==0;
+    bool valid=driver_.Read(lyo_d42::wheelIds[i],56,data,sizeof(data))==sizeof(data) && driver_.getLastError()==0;
     valid_[i]=valid;
-    if(!valid) { ok=motorError(i+1,"feedback_read_failed"); continue; }
+    if(!valid) { ok=motorError(lyo_d42::wheelIds[i],"feedback_read_failed"); continue; }
     pos_[i]=data[0]|(data[1]<<8); velocity_[i]=lyo_d42::decodeSpeed(data[2],data[3])*(i==0?1:-1);
     voltage_[i]=data[6]; temperature_[i]=data[7]; fault_[i]=data[9]; moving_[i]=data[10]; feedbackAt_[i]=millis();
     // Current register support varies: a failed optional read must not stop motion.
     if(pollCurrent) {
-      turnaround();currentRaw_[i]=driver_.ReadCurrent(i+1);
+      turnaround();currentRaw_[i]=driver_.ReadCurrent(lyo_d42::wheelIds[i]);
       currentValid_[i]=driver_.getLastError()==0;
     }
-    if(fault_[i]&0xEF) ok=motorError(i+1,"driver_fault"); // bit4 is normal automatic current limiting.
+    if(fault_[i]&0xEF) ok=motorError(lyo_d42::wheelIds[i],"driver_fault"); // bit4 is normal automatic current limiting.
   }
   if(pollCurrent) {currentReadAt_=millis();currentSampled_=true;}
   return ok;
@@ -183,33 +185,51 @@ bool LyoD42::nextSegment() {
   }
   segmentDistance_=steps/lyo_d42::stepsPerMeter;
   for(int i=0;i<2;++i) {
-    turnaround(); if(!good(driver_.CalibrationOfs(i+1,32767))) return false;
+    turnaround(); if(!good(driver_.CalibrationOfs(lyo_d42::wheelIds[i],32767))) return false;
   }
   target_[0]=32767+steps*leftSign_;
   target_[1]=32767-steps*rightSign_;
-  u8 ids[]={1,2},a[]={acc_,acc_};
+  u8 ids[]={lyo_d42::wheelIds[0],lyo_d42::wheelIds[1]},a[]={acc_,acc_};
   if(positionAcceleration_>0) for(int i=0;i<2;++i)
     a[i]=uint8_t(std::clamp(std::lround(positionAcceleration_*lyo_d42::stepsPerMeter/(100.0*accMultiplier_[i])),1L,254L));
   u16 targets[]={u16(target_[0]),u16(target_[1])};
-  u16 speeds[]={u16(lyo_d42::speedRegister(moveSpeed_)),u16(lyo_d42::speedRegister(moveSpeed_))};
+  u16 speeds[]={u16(lyo_d42::speedRegister(moveSpeed_,maxSpeed_)),u16(lyo_d42::speedRegister(moveSpeed_,maxSpeed_))};
   u16 currents[]={current_,current_};
   turnaround(); driver_.SyncWritePosEx(ids,2,targets,speeds,a,currents);
-  for(int id=1;id<=2;++id) { turnaround(); if(!good(driver_.EnableTorque(id,1))) return false; }
+  for(int index=0;index<2;++index) { const int id=lyo_d42::wheelIds[index]; turnaround(); if(!good(driver_.EnableTorque(id,1))) return false; }
   const double v=speeds[0]*lyo_d42::speedUnit;
   const double acceleration=100.0*std::min(int(a[0])*accMultiplier_[0],int(a[1])*accMultiplier_[1]);
   segmentLimit_=uint32_t(1000*(steps/v+v/acceleration+3));
   segmentAt_=millis(); segment_=true; state_="position"; stopSent_=false;
   return true;
 }
+void LyoD42::applyLightLocked() {
+  const bool pulse = int32_t(noticeUntil_.load()-millis()) > 0;
+  const auto duty = lyo_d42::lightDuty(pulse ? (light_>0.5 ? 0.0 : 1.0) : light_, minDuty_);
+  if (duty != lastDuty_) {
+    ledcWrite(21, duty);
+    lastDuty_ = duty;
+  }
+}
+
 void LyoD42::tick() {
-  { std::lock_guard<std::mutex> lightLock(mutex_);
-    bool pulse=int32_t(noticeUntil_.load()-millis())>0;
-    ledcWrite(21,lyo_d42::lightDuty(pulse?(light_>0.5?0.0:1.0):light_,minDuty_));
+  {
+    std::lock_guard<std::mutex> lightLock(lightMutex_);
+    applyLightLocked();
   }
   // Acquire the physical bus before state, consistently with handle().
   BusGuard bus; std::lock_guard<std::mutex> lock(mutex_);
   const uint32_t now=millis();
-  if(urgentStop_.exchange(false)) { stop("stopped"); return; }
+  if(urgentStop_.exchange(false)) { webOwner_=0;stop("stopped"); return; }
+  if(!enabled_ && !ramp_ && !releasePending_)webOwner_=0; // A completed stop is not a heartbeat fault.
+  if(webOwner_ && webOwner_!=WebControl::epoch.load()) {
+    webOwner_=0;stop("stopped");return; // Release/revocation is not a heartbeat timeout.
+  }
+  if(webOwner_ && uint32_t(now-lastHeartbeat_)>=500) {
+    // Timeout stops outputs; fresh sequenced targets may resume immediately.
+    // Disconnect, explicit stop and faults still invalidate the session.
+    webOwner_=0;++WebControl::timeouts;stop("watchdog");return;
+  }
   if(debug_) return;
   if(releasePending_) {
     if(uint32_t(now-releaseAt_)>=100) disableOutputs();
@@ -263,11 +283,15 @@ void LyoD42::snapshot(JsonDocument& out) {
   out["hill_hold"]=holdEnabled_; out["holding"]=hold_; out["debug"]=debug_;
   out["motor_error"]=motorError_; out["motor_id"]=errorId_;
   out["left_mps"]=left_; out["right_mps"]=right_; out["remaining_m"]=remaining_;
-  out["led"]=light_; out["min_duty"]=minDuty_; out["max_speed"]=maxSpeed_;
+  {
+    std::lock_guard<std::mutex> lightLock(lightMutex_);
+    out["led"]=light_; out["min_duty"]=minDuty_;
+  }
+  out["max_speed"]=maxSpeed_;
   out["can_id"]=canId_.load(); out["timeout_ms"]=timeout_; out["current"]=current_;
   for(int i=0;i<2;++i) {
     auto w=out["wheels"][i].to<JsonObject>();
-    w["id"]=i+1; w["valid"]=valid_[i] && uint32_t(millis()-feedbackAt_[i])<1000;
+    w["id"]=lyo_d42::wheelIds[i]; w["valid"]=valid_[i] && uint32_t(millis()-feedbackAt_[i])<1000;
     if(w["valid"].as<bool>()) {
       w["current_valid"]=currentValid_[i] && uint32_t(millis()-currentReadAt_)<1500;
       if(w["current_valid"].as<bool>()) w["current_raw"]=currentRaw_[i];
@@ -284,21 +308,41 @@ bool LyoD42::handle(const JsonDocument& in,JsonDocument& out,uint32_t received) 
   if(t<800||t>811) return false;
   if(t==808) { snapshot(out); if(in["rid"].is<uint32_t>()) out["rid"]=in["rid"]; return true; }
   out["T"]=t; out["ok"]=false; if(in["rid"].is<uint32_t>()) out["rid"]=in["rid"];
-  BusGuard bus; std::lock_guard<std::mutex> lock(mutex_);
+
   auto fail=[&](const char* e){out["error"]=e;return true;};
-  if(t==800) { stop("stopped"); out["ok"]=true; return true; }
-  if(t==801 && in["enable"].is<bool>() && !in["enable"].as<bool>()) {stop("disabled");out["ok"]=true;return true;}
+  const uint32_t web=in["_web"]|0U;
+  auto invalidWeb = [&] {
+    if(web && web!=WebControl::epoch.load()) {++WebControl::dropped;return fail("expired web session");}
+    if(web && !WebControl::fresh(received,millis())) {++WebControl::dropped;return fail("expired web command");}
+    return false;
+  };
   if(t==807) {
+    std::lock_guard<std::mutex> lightLock(lightMutex_);
+    if(invalidWeb()) return true;
     if(!number(in,"brightness",0,1)) return fail("brightness must be 0..1");
-    light_=in["brightness"].as<double>(); ledcWrite(21,lyo_d42::lightDuty(light_,minDuty_));
-  } else if(t==809) {
+    light_=in["brightness"].as<double>();
+    applyLightLocked();
+    out["ok"]=true;
+    return true;
+  }
+  BusGuard bus; std::lock_guard<std::mutex> lock(mutex_);
+  if(invalidWeb()) return true;
+  // The tolerated clock lead must not underflow watchdog age.
+  if(web && int32_t(received-millis())>0)received=millis();
+  if(t==800) { WebControl::revoke();webOwner_=0;stop("stopped"); out["ok"]=true; return true; }
+  struct Ownership {
+    uint32_t& owner;uint32_t web;int t;JsonDocument& out;
+    ~Ownership(){if(WebControl::motion(t)&&out["ok"]==true){if(!web&&owner)WebControl::revoke();owner=web;}}
+  } ownership{webOwner_,web,t,out};
+  if(t==801 && in["enable"].is<bool>() && !in["enable"].as<bool>()) {stop("disabled");out["ok"]=true;return true;}
+  if(t==809) {
     if(enabled_) return fail("disable chassis before configuration");
     if((!in["can_id"].isNull()&&!integer(in,"can_id",1,127)) ||
        (!in["max_speed"].isNull()&&!number(in,"max_speed",0.01,lyo_d42::maxSpeed)) ||
        (!in["min_duty"].isNull()&&!number(in,"min_duty",0.01,1)) ||
        (!in["timeout_ms"].isNull()&&!integer(in,"timeout_ms",100,60000)) ||
        (!in["current"].isNull()&&!integer(in,"current",1,1000)))
-      return fail("can_id 1..127, max_speed .01.. 0.32, min_duty .01..1, timeout_ms 100..60000, current 1..1000");
+      return fail("can_id 1..127, max_speed .01.. 0.50, min_duty .01..1, timeout_ms 100..60000, current 1..1000");
     JsonDocument candidate;candidate["T"]=809;
     candidate["can_id"]=in["can_id"]|int(canId_.load());
     candidate["max_speed"]=in["max_speed"]|maxSpeed_;
@@ -307,10 +351,14 @@ bool LyoD42::handle(const JsonDocument& in,JsonDocument& out,uint32_t received) 
     candidate["current"]=in["current"]|int(current_);
     if(!persistSettings_)return fail("settings_storage_unavailable");
     if(!persistSettings_(candidate))return fail("boot_save_failed_settings_unchanged");
-    canId_=candidate["can_id"].as<int>();maxSpeed_=candidate["max_speed"];minDuty_=candidate["min_duty"];
+    canId_=candidate["can_id"].as<int>();maxSpeed_=candidate["max_speed"];
     timeout_=candidate["timeout_ms"];current_=candidate["current"];
     out["saved"]=true;
-    ledcWrite(21,lyo_d42::lightDuty(light_,minDuty_));
+    {
+      std::lock_guard<std::mutex> lightLock(lightMutex_);
+      minDuty_=candidate["min_duty"];
+      applyLightLocked();
+    }
   } else {
     if(uint32_t(millis()-received)>=timeout_) return fail("expired command");
     if(urgentStop_.load()) return fail("stop pending");
@@ -369,7 +417,7 @@ bool LyoD42::handle(const JsonDocument& in,JsonDocument& out,uint32_t received) 
           if(!speed(l,r,acceleration)){stop("motion_io_failed");return fail(motorError_);}
           state_="velocity";
         }
-        out["left_mps"]=lyo_d42::speedMps(lyo_d42::speedRegister(l));out["right_mps"]=lyo_d42::speedMps(lyo_d42::speedRegister(r));
+        out["left_mps"]=lyo_d42::speedMps(lyo_d42::speedRegister(l,maxSpeed_));out["right_mps"]=lyo_d42::speedMps(lyo_d42::speedRegister(r,maxSpeed_));
       } else if(t==805||t==806) {
         if(!hold_ && (ramp_||position_||std::abs(velocity_[0])+std::abs(velocity_[1])>0||left_!=0||right_!=0)) return fail("position move requires stationary wheels");
         const char* key=t==805?"distance":"degrees";

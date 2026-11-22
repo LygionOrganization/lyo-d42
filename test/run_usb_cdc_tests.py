@@ -14,9 +14,13 @@ def function(signature):
     return source[start:end]
 
 (out / 'usb_cdc_production.inc').write_text(
+    source[source.index('enum class UsbRxKind'):source.index('QueueHandle_t usbRxEvents')] +
+    function('bool enqueueParsedCommand(JsonDocument& command, const char* jsonString, uint32_t received)') + '\n' +
+    function('bool parseAndSubmit(const char* jsonString, uint32_t received)') + '\n' +
     function('bool submitJsonCommand(const char* jsonString)') + '\n' +
-    'void addJsonCmd2Queue(const char* s){submitJsonCommand(s);}' + '\n' +
-    function('void usbCdcEvent(void*, esp_event_base_t base, int32_t eventId, void*)'),
+    'void addJsonCmd2Queue(const char* jsonString) {submitJsonCommand(jsonString);}' + '\n' +
+    function('void usbCdcEvent(void*, esp_event_base_t base, int32_t id, void* arg)') + '\n' +
+    function('void processUsbEvent(const UsbRxEvent& event, CommandLineBuffer<CMD_MAX_LEN>& line, bool& gap)'),
     encoding='utf-8')
 vs = Path(os.environ.get('ProgramFiles(x86)', 'C:/Program Files (x86)')) / 'Microsoft Visual Studio'
 vcvars = next(vs.glob('*/BuildTools/VC/Auxiliary/Build/vcvars64.bat'))

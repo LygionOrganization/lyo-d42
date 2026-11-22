@@ -14,7 +14,7 @@
  '允许 ESP-NOW 执行 JSON 指令':'Allow JSON commands over ESP-NOW','关闭后仍可收发文字，JSON 内容只作为消息显示。':'When disabled, text still works and JSON is displayed as a message.',
  '允许所有 MAC 控制':'Allow control from all MAC addresses','不建议允许所有 MAC：同信道内任何设备均可能控制本机。MAC 白名单不是加密认证。':'Allowing all MAC addresses is discouraged: any device on this channel may control this device. MAC allowlists are not cryptographic authentication.',
  '允许控制的对端':'Peers allowed to control this device','保存控制权限':'Save control permissions','收到消息时闪灯':'Flash light on reception','收到消息时蜂鸣':'Beep on reception',
- 'Lyo-D42 无独立蜂鸣器；蜂鸣设置为 RoboCore S3 移植保留。':'Lyo-D42 has no independent buzzer; this setting is reserved for a RoboCore S3 port.',
+ 'Lyo-D42 无独立蜂鸣器，蜂鸣设置不产生声音。':'Lyo-D42 has no independent buzzer; this setting does not produce sound.',
  '保存接收提示':'Save reception notices','ESP-NOW 对端':'ESP-NOW peers','MAC 地址':'MAC address','添加并保存':'Add and save','添加广播地址':'Add broadcast address',
  '配置保存在 boot.mission；可在本页导出和导入。对端按 MAC 去重。':'Settings are stored in boot.mission. Export and import it on this page. Peers are deduplicated by MAC.',
  '聊天':'Chat','选择一个或多个接收设备。发送成功表示已交给无线协议栈，不代表对方已收到。':'Select one or more recipients. Success means submitted to the radio stack; delivery is not confirmed.',

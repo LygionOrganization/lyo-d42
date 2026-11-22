@@ -54,7 +54,7 @@ def main():
     for p in (ROOT / 'release.json', ROOT / 'platformio.ini', ROOT/'tools/pio_python_path.py', ROOT/'tools/embed_web.py', ROOT/'tools/package_download_tool.py', *sorted((ROOT / 'tools/download_tool').glob('*'))):
         if p.is_file():sources[p.relative_to(ROOT).as_posix()] = digest(p)
     manifest = dict(product='Lyo-D42', version=version, release_status='final', chip='esp32s3', platform='windows-x86_64', flash_size='8MB',
-        hardware_validated=False, built_at=datetime.now(timezone(timedelta(hours=8))).isoformat(timespec='seconds'),
+        hardware_validated=release["hardware_validated"], hardware_checks=release.get("hardware_checks",{}), max_speed_mps=release["max_speed_mps"], built_at=datetime.now(timezone(timedelta(hours=8))).isoformat(timespec='seconds'),
         images={f'bin/{n}': hex(o) for n, o in IMAGE_OFFSETS.items()}, partitions=entries, source_files=sources, files=files)
     (runtime / 'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8')
     sums = [f"{v['sha256']}  {n}" for n, v in files.items()]

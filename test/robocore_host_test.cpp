@@ -10,10 +10,18 @@ int main() {
   auto started = millis();
   assert(usbOutput.write(reinterpret_cast<const uint8_t*>(payload.data()), payload.size()) == 64);
   assert(millis() - started == 10); // Host not reading: bounded wait, no oversized core write.
-  Serial.space = 64; Serial.drain = true; Serial.output.clear();
+  nativeCdc().space = 64; nativeCdc().drain = true; nativeCdc().output.clear();
   assert(usbOutput.write(reinterpret_cast<const uint8_t*>(payload.data()), payload.size()) == 256);
-  assert(Serial.output == "\n" + payload); // Recover line framing after dropping a tail.
-  Serial.connected = false; started = millis();
+  assert(nativeCdc().output == "\n" + payload); // Recover line framing after dropping a tail.
+  // A long status reply makes steady progress across 64-byte CDC packets.
+  auto& cdc = nativeCdc();
+  cdc.drain = false; cdc.refillPeriod = 2; cdc.lastRefill = millis();
+  cdc.space = 64; cdc.output.clear();
+  const std::string status(760, 's');
+  started = millis();
+  assert(usbOutput.write(reinterpret_cast<const uint8_t*>(status.data()), status.size()) == status.size());
+  assert(cdc.output == status && millis()-started > 10 && millis()-started < 80);
+  nativeCdc().connected = false; started = millis();
   assert(usbOutput.write(uint8_t('x')) == 0 && millis() == started);
   BusDevices bus;
   JsonDocument input, output;

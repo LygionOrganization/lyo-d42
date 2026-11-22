@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
-pub const MAX_SPEED: f64 = 0.32;
+pub const MAX_SPEED: f64 = 0.50;
 pub const TRACK: f64 = 0.159;
 
 fn finite(x: f64, lo: f64, hi: f64) -> Result<()> {
@@ -100,13 +100,31 @@ impl Transport for SerialTransport {
     }
 }
 
+fn web_motion(c: &Value) -> bool {matches!(c["T"].as_u64(), Some(801..=806 | 810 | 811))}
+struct WebSession { token: u32, seq: u32, clock: u32, started: Instant }
+impl WebSession {
+    fn new() -> Self {Self {token:0,seq:0,clock:0,started:Instant::now()}}
+    fn arm(&mut self, reply: &Value) -> Result<()> {
+        self.token=reply["session"].as_u64().ok_or("missing session")? as u32;
+        self.clock=reply["now"].as_u64().ok_or("missing server clock")? as u32;
+        self.seq=reply["seq"].as_u64().unwrap_or(0) as u32;self.started=Instant::now();Ok(())
+    }
+    fn wrap(&mut self, c: &Value) -> Value {
+        self.seq+=1;let mut result=c.clone();
+        result["session"]=json!(self.token);result["seq"]=json!(self.seq);
+        result["stamp"]=json!(self.clock.wrapping_add(self.started.elapsed().as_millis() as u32));result
+    }
+}
+
 pub struct HttpTransport {
     base: String,
     agent: ureq::Agent,
+    session: WebSession,
 }
 impl HttpTransport {
     pub fn new(base: &str) -> Self {
         Self {
+            session: WebSession::new(),
             base: base.trim_end_matches('/').to_owned(),
             agent: ureq::AgentBuilder::new()
                 .timeout(Duration::from_secs(1))
@@ -116,6 +134,16 @@ impl HttpTransport {
 }
 impl Transport for HttpTransport {
     fn send(&mut self, c: &Value) -> Result<()> {
+        if c["T"]==800 {self.session.token=0;}
+        let mut command=c.clone();
+        if web_motion(c) {
+            if self.session.token==0 {
+                let reply: Value=self.agent.post(&format!("{}/api/control/claim",self.base)).call()?.into_json()?;
+                self.session.arm(&reply)?;
+            }
+            command=self.session.wrap(c);
+        }
+        let c=&command;
         let r = self
             .agent
             .post(&format!("{}/api/cmd", self.base))
@@ -156,6 +184,7 @@ impl Transport for HttpTransport {
 
 pub struct WebSocketTransport {
     socket: tungstenite::WebSocket<TcpStream>,
+    session: WebSession,
 }
 impl WebSocketTransport {
     /// The device exposes ws://; TLS termination belongs to an external gateway.
@@ -173,11 +202,30 @@ impl WebSocketTransport {
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
         let (socket, _) = tungstenite::client(address, stream)?;
-        Ok(Self { socket })
+        Ok(Self { socket, session: WebSession::new() })
     }
 }
 impl Transport for WebSocketTransport {
     fn send(&mut self, c: &Value) -> Result<()> {
+        if c["T"]==800 {self.session.token=0;}
+        let mut command=c.clone();
+        if web_motion(c) {
+            if self.session.token==0 {
+                let started=Instant::now();
+                self.socket.send(tungstenite::Message::Text(json!({"control":"arm","nonce":1}).to_string()))?;
+                while started.elapsed()<Duration::from_millis(500) {
+                    self.socket.get_mut().set_read_timeout(Some(Duration::from_millis(500).saturating_sub(started.elapsed())))?;
+                    if let tungstenite::Message::Text(text)=self.socket.read()? {
+                        let reply: Value=serde_json::from_str(&text)?;
+                        if reply["control"]=="busy" {return Err("another client owns motion control; motion not sent".into());}
+                        if reply["control"]=="armed" {self.session.arm(&reply)?;break;}
+                    }
+                }
+                if self.session.token==0 {return Err("control session not armed; motion not sent".into());}
+            }
+            command=self.session.wrap(c);
+        }
+        let c=&command;
         self.socket.send(tungstenite::Message::Text(encoded(c)?))?;
         Ok(())
     }
@@ -191,6 +239,7 @@ impl Transport for WebSocketTransport {
             match self.socket.read()? {
                 tungstenite::Message::Text(text) if text.len() <= 8192 => {
                     if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                        if v["control"]=="rejected" {self.session.token=0;return Err("control rejected; motion not retried".into());}
                         if v["rid"] == c["rid"] {
                             return checked(v);
                         }
@@ -211,7 +260,7 @@ pub struct CanFrame {
 }
 pub trait CanBus {
     fn send(&mut self, frame: &CanFrame) -> Result<()>;
-    /// Only extended, non-RTR, non-error classic CAN frames may be returned.
+    /// Only CAN 2.0A standard, non-RTR, non-error classic CAN frames may be returned.
     fn receive(&mut self, timeout: Duration) -> Result<Option<CanFrame>>;
 }
 
@@ -220,10 +269,11 @@ pub fn can_encode(c: &Value, node: u8) -> Result<CanFrame> {
         return Err("CAN node must be 1..127".into());
     }
     let t = c["T"].as_u64().ok_or("missing T")?;
-    let mut op = t.checked_sub(800).ok_or("unsupported CAN command")? as u32;
+    let mut op = if t==400 {13} else {t.checked_sub(800).ok_or("unsupported CAN command")? as u32};
     let mut d = vec![0u8; 8];
-    d[..2].copy_from_slice(&(c["rid"].as_u64().unwrap_or(0) as u16).to_le_bytes());
+    d[0] = c["rid"].as_u64().unwrap_or(0) as u8;
     match t {
+        400 if c["mode"]==0 && c["runtime"]==true => {}
         800 | 808 | 810 => {}
         801 | 811 => {
             d[2] = c[if t == 801 { "enable" } else { "hold" }]
@@ -267,17 +317,8 @@ pub fn can_encode(c: &Value, node: u8) -> Result<CanFrame> {
         }
         _ => return Err("unsupported CAN command".into()),
     }
-    Ok(CanFrame {
-        id: 0x18EF0000
-            | (node as u32) << 8
-            | op
-            | if c["reliable"].as_bool().unwrap_or(true) {
-                0x80
-            } else {
-                0
-            },
-        data: d,
-    })
+    d[1] = op as u8 | if c["reliable"].as_bool().unwrap_or(true) { 0x80 } else { 0 };
+    Ok(CanFrame { id: 0x600 | node as u32, data: d })
 }
 
 pub struct CanTransport<B: CanBus> {
@@ -296,9 +337,9 @@ impl<B: CanBus> Transport for CanTransport<B> {
     }
     fn exchange(&mut self, c: &Value, timeout: Duration) -> Result<Value> {
         let frame = can_encode(c, self.node)?;
-        let op = frame.id & 0x7f;
+        let op = frame.data[1] & 0x7f;
         self.bus.send(&frame)?;
-        let seq = c["rid"].as_u64().unwrap_or(0) as u16;
+        let seq = c["rid"].as_u64().unwrap_or(0) as u8;
         let end = Instant::now() + timeout;
         let mut ack = false;
         let mut parts: [Option<Vec<u8>>; 3] = [None, None, None];
@@ -309,17 +350,17 @@ impl<B: CanBus> Transport for CanTransport<B> {
             else {
                 break;
             };
-            if f.data.len() < 3 || u16::from_le_bytes([f.data[0], f.data[1]]) != seq {
+            if f.id > 0x7ff || f.data.len() < 3 || f.data.len() > 8 || f.data[0] != seq || f.data[1] != op {
                 continue;
             }
-            if f.id == (0x18EE0000 | (self.node as u32) << 8 | op) {
+            if f.id == (0x580 | self.node as u32) && f.data.len() == 3 {
                 if f.data[2] != 0 {
                     return Err("CAN command rejected".into());
                 }
                 ack = true;
             } else if c["T"] == 808 && f.data.len() == 8 {
                 for (i, part) in parts.iter_mut().enumerate() {
-                    if f.id == (0x18ED0000 | (self.node as u32) << 8 | i as u32) {
+                    if f.id == ((0x180 + i as u32 * 0x100) | self.node as u32) {
                         *part = Some(f.data.clone());
                     }
                 }
@@ -333,7 +374,7 @@ impl<B: CanBus> Transport for CanTransport<B> {
                     parts[1].as_ref().unwrap(),
                     parts[2].as_ref().unwrap(),
                 );
-                let wheels:Vec<_>=(0..2).map(|i|json!({"id":i+1,"valid":a[4+i]!=0,"mps":i16::from_le_bytes([b[2+2*i],b[3+2*i]]) as f64/1000.,"status":b[6+i],"current_raw":i16::from_le_bytes([d[2+2*i],d[3+2*i]]),"current_valid":d[6+i]!=0,"voltage":if i==0{Some(a[6] as f64/10.)}else{None}})).collect();
+                let wheels:Vec<_>=(0..2).map(|i|json!({"id":([42,41][i]),"valid":a[4+i]!=0,"mps":i16::from_le_bytes([b[2+2*i],b[3+2*i]]) as f64/1000.,"status":b[6+i],"current_raw":i16::from_le_bytes([d[2+2*i],d[3+2*i]]),"current_valid":d[6+i]!=0,"voltage":if i==0{Some(a[6] as f64/10.)}else{None}})).collect();
                 return Ok(
                     json!({"T":808,"ok":true,"ready":a[2]!=0,"enabled":a[3]!=0,"led":a[7] as f64/100.,"wheels":wheels}),
                 );
@@ -362,10 +403,10 @@ impl Slcan {
 }
 impl CanBus for Slcan {
     fn send(&mut self, f: &CanFrame) -> Result<()> {
-        if f.id > 0x1fffffff || f.data.len() > 8 {
+        if f.id > 0x7ff || f.data.len() > 8 {
             return Err("invalid CAN frame".into());
         }
-        let mut s = format!("T{:08X}{:X}", f.id, f.data.len());
+        let mut s = format!("t{:03X}{:X}", f.id, f.data.len());
         for b in &f.data {
             s.push_str(&format!("{b:02X}"));
         }
@@ -389,14 +430,14 @@ impl CanBus for Slcan {
             if b[0] == b'\r' {
                 let s = String::from_utf8_lossy(&self.line).to_string();
                 self.line.clear();
-                if s.is_ascii() && s.starts_with('T') && s.len() >= 10 {
+                if s.is_ascii() && s.starts_with('t') && s.len() >= 5 {
                     if let (Ok(id), Ok(n)) = (
-                        u32::from_str_radix(&s[1..9], 16),
-                        usize::from_str_radix(&s[9..10], 16),
+                        u32::from_str_radix(&s[1..4], 16),
+                        usize::from_str_radix(&s[4..5], 16),
                     ) {
-                        if n <= 8 && s.len() >= 10 + n * 2 {
+                        if id <= 0x7ff && n <= 8 && (s.len() == 5 + n * 2 || s.len() == 9 + n * 2) {
                             let data = (0..n)
-                                .map(|i| u8::from_str_radix(&s[10 + i * 2..12 + i * 2], 16))
+                                .map(|i| u8::from_str_radix(&s[5 + i * 2..7 + i * 2], 16))
                                 .collect::<std::result::Result<Vec<_>, _>>();
                             if let Ok(data) = data {
                                 return Ok(Some(CanFrame { id, data }));
@@ -427,7 +468,8 @@ impl SocketCan {
 impl CanBus for SocketCan {
     fn send(&mut self, f: &CanFrame) -> Result<()> {
         use socketcan::{EmbeddedFrame, Socket};
-        let id = socketcan::ExtendedId::new(f.id).ok_or("invalid ID")?;
+        if f.id > 0x7ff { return Err("invalid standard CAN ID".into()); }
+        let id = socketcan::StandardId::new(f.id as u16).ok_or("invalid ID")?;
         let frame = socketcan::CanFrame::new(id, &f.data).ok_or("invalid frame")?;
         self.0.set_write_timeout(Duration::from_millis(500))?;
         self.0.write_frame(&frame)?;
@@ -440,7 +482,7 @@ impl CanBus for SocketCan {
             self.0
                 .set_read_timeout(end.saturating_duration_since(Instant::now()))?;
             match self.0.read_frame() {
-                Ok(f) if f.is_extended() && !f.is_remote_frame() && !f.is_error_frame() => {
+                Ok(f) if !f.is_extended() && !f.is_remote_frame() && !f.is_error_frame() => {
                     return Ok(Some(CanFrame {
                         id: f.raw_id(),
                         data: f.data().to_vec(),
@@ -485,6 +527,10 @@ impl<T: Transport> Client<T> {
         c["reliable"] = json!(true);
         self.transport.exchange(&c, self.timeout)
     }
+    /// Disable Wi-Fi and ESP-NOW until reboot; use USB or CAN.
+    pub fn disable_wifi(&mut self) -> Result<Value> {
+        self.request(json!({"T":400,"mode":0,"runtime":true}))
+    }
     pub fn status(&mut self) -> Result<Value> {
         self.request(json!({"T":808}))
     }
@@ -499,7 +545,7 @@ impl<T: Transport> Client<T> {
         finite(w, -2. * MAX_SPEED / TRACK, 2. * MAX_SPEED / TRACK)?;
         finite(accel, 0.01, 5.)?;
         if (v - w * TRACK / 2.).abs().max((v + w * TRACK / 2.).abs()) > MAX_SPEED + 1e-9 {
-            return Err("combined wheel speed exceeds 0.32 m/s".into());
+            return Err("combined wheel speed exceeds 0.50 m/s".into());
         }
         self.request(json!({"T":804,"v":v,"w":w,"accel_mps2":accel,"soft_stop":soft_stop}))
     }
@@ -571,13 +617,24 @@ mod tests {
         }
     }
     #[test]
+    fn web_session_reply_clock_and_sequence() {
+        let mut session=WebSession::new();
+        session.started=Instant::now()-Duration::from_secs(10);
+        session.arm(&json!({"session":7,"now":1000,"seq":9})).unwrap();
+        assert!(session.started.elapsed()<Duration::from_secs(1));
+        let command=session.wrap(&json!({"T":810}));
+        assert_eq!(command["seq"],10);
+        assert_eq!(command["session"],7);
+    }
+    #[test]
     fn speed_validation() {
         let mut c = Client::new(Fake(vec![]));
-        assert!(c.twist(0.321, 0., 0.2, true).is_err());
-        assert!(c.twist(0.32, 1., 0.2, true).is_err());
+        assert!(c.twist(0.501, 0., 0.2, true).is_err());
+        assert!(c.twist(0.5, 0., 0.2, true).is_ok());
+        assert!(c.twist(0.45, 1., 0.2, true).is_err());
         assert!(c.twist(f64::NAN, 0., 0.2, true).is_err());
         assert!(c.twist(0.1, 0., 0.2, true).is_ok());
-        assert_eq!(c.transport.0.len(), 1);
+        assert_eq!(c.transport.0.len(), 2);
     }
     #[test]
     fn can_bytes() {
@@ -586,8 +643,8 @@ mod tests {
             1,
         )
         .unwrap();
-        assert_eq!(f.id, 0x18EF0184);
-        assert_eq!(f.data, vec![42, 0, 100, 0, 0, 0, 20, 129]);
+        assert_eq!(f.id, 0x601);
+        assert_eq!(f.data, vec![42, 132, 100, 0, 0, 0, 20, 129]);
         assert!(can_encode(&json!({"T":804,"v":0.1,"w":0,"accel_mps2":5}), 1).is_err());
     }
     struct Bus(std::collections::VecDeque<CanFrame>);
@@ -603,28 +660,28 @@ mod tests {
     fn can_status_out_of_order() {
         let frames = vec![
             CanFrame {
-                id: 0x18ED0102,
-                data: vec![42, 0, 123, 0, 255, 255, 1, 1],
+                id: 0x381,
+                data: vec![42, 8, 123, 0, 255, 255, 1, 1],
             },
             CanFrame {
-                id: 0x18EE0108,
-                data: vec![41, 0, 1],
+                id: 0x581,
+                data: vec![41, 8, 1],
             },
             CanFrame {
-                id: 0x18EE0208,
-                data: vec![42, 0, 1],
+                id: 0x582,
+                data: vec![42, 8, 1],
             },
             CanFrame {
-                id: 0x18EE0108,
-                data: vec![42, 0, 0],
+                id: 0x581,
+                data: vec![42, 8, 0],
             },
             CanFrame {
-                id: 0x18ED0101,
-                data: vec![42, 0, 100, 0, 156, 255, 0, 0],
+                id: 0x281,
+                data: vec![42, 8, 100, 0, 156, 255, 0, 0],
             },
             CanFrame {
-                id: 0x18ED0100,
-                data: vec![42, 0, 1, 1, 1, 1, 200, 0],
+                id: 0x181,
+                data: vec![42, 8, 1, 1, 1, 1, 200, 0],
             },
         ];
         let mut transport = CanTransport::new(Bus(frames.into()), 1).unwrap();
@@ -641,7 +698,7 @@ mod tests {
     #[test]
     fn can_timeout_and_negative_encoding() {
         let f = can_encode(&json!({"T":809,"timeout_ms":3000,"rid":43}), 1).unwrap();
-        assert_eq!(f.id, 0x18EF018C);
+        assert_eq!(f.id, 0x601);
         assert_eq!(&f.data[2..4], &[184, 11]);
         let f = can_encode(
             &json!({"T":803,"left":-0.1,"right":0.1,"accel_mps2":0.2}),

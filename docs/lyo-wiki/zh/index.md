@@ -1,6 +1,9 @@
 # Lyo-D42 双驱移动底盘
 
-Lyo-D42 基于 ESP32-S3 / RoboCore S3，配备 ID1、ID2 两个步进驱动器，支持手机网页、USB CDC、HTTP、WebSocket 和 CAN 控制。标准产品没有 TTL Node；航模接收机和 TTL Node 仅用于独立遥控实验程序。
+二次开发推荐从 [直接 JSON 通信](host.md) 开始：USB CDC 只需 Python + pyserial，WS 例程无需安装底盘 SDK；CAN 控制及 Web 外设通信统一使用 CAN 2.0A 标准帧。
+
+
+Lyo-D42 基于 ESP32-S3，配备 ID42、ID41 两个步进驱动器，支持手机网页、USB CDC、HTTP、WebSocket 和 CAN 控制。标准底盘无需外接遥控接收机或 TTL Node。
 
 | 使用目标 | 阅读入口 |
 | --- | --- |
@@ -16,4 +19,7 @@ Lyo-D42 基于 ESP32-S3 / RoboCore S3，配备 ID1、ID2 两个步进驱动器�
 
 本文对应 Lyo-D42 1.0.0 固件。几何参数与默认电流来自项目配置，负载、停车距离和坡面保持能力需按实机验证。
 
-速度硬上限 **0.32 m/s**，默认心跳3秒。新增独立教程：[USB CDC / UART](usb-cdc.md)、[CAN 总线通信](can.md)。下载及 SDK 例程见[上位机开发](host.md)。
+速度硬上限 **0.50 m/s**，默认心跳3秒。新增独立教程：[USB CDC / UART](usb-cdc.md)、[CAN 总线通信](can.md)。下载及 SDK 例程见[上位机开发](host.md)。
+
+
+[Wi-Fi 辅助调试、关闭无线及会话协议](wifi.md)。

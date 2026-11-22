@@ -22,12 +22,11 @@ Host C++ tests use Windows Visual Studio Build Tools. Web tests use Playwright a
 |web/lyo_d42.js,web/index.html|Drive UI and language switch|
 |sdk/python,sdk/rust|Host transports and typed control|
 
-Preserve0.32m/s throughout UI, firmware and SDK. Queries must not renew motion. Do not write motor EEPROM or change phase in normal operation. Keep bus-before-state lock ordering. OLED is optional and must never block the control path. Raw debugging transfers control out of the chassis state machine.
+Preserve0.50m/s throughout UI, firmware and SDK. Queries must not renew motion. Do not write motor EEPROM or change phase in normal operation. Keep bus-before-state lock ordering. OLED is optional and must never block the control path. Raw debugging transfers control out of the chassis state machine.
 
 After tests, python tools/package_release.py creates five ZIPs and a SHA256 manifest under .pio/releases/1.0.0. tools/sync_lyo_wiki.py --wiki <checkout> copies reviewed docs/downloads locally; it does not deploy. See docs/RELEASING.md and docs/RELEASE_VALIDATION.md. Hardware flashing, registry publication and remote release are separate steps.
 
 Application firmware.bin belongs at0x10000, not0x0. Record saved settings before recovery. After flashing, query state then test low-speed motion with wheels raised. Host mocks cannot certify current, torque, thermal behavior, braking distance or hill holding.
 
-The LyoD42_SBUS Arduino program is a separate teaching experiment requiring an ID30 TTL Node and receiver. Uploading it replaces the web firmware; it is not a dependency of standard chassis operation.
 
-For the final release, run tools/package_download_tool.py before tools/package_release.py to prepare the portable Windows runtime and five archives. See docs/RELEASING.md for the isolated build environment. Application settings use boot.mission exclusively, without old NVS compatibility.
+For the final release, run tools/package_download_tool.py before tools/package_release.py to prepare the portable Windows runtime and five archives. See docs/RELEASING.md for the isolated build environment. Application settings are stored in boot.mission.

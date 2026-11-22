@@ -1,6 +1,7 @@
 #include "UsbOutput.h"
 #include "Wireless.h"
 #include "EspNowPolicy.h"
+#include "WifiPolicy.h"
 #include <algorithm>
 
 JsonCommandCallback jsonCommandCallback = nullptr;
@@ -66,34 +67,93 @@ bool Wireless::setSTA(String ssid, String password) {
     staConfigured = !ssid.isEmpty();
     staStarted = millis();
     if (!staConfigured || wifiMode == WIFI_MODE_NONE) return true;
-    WiFi.setAutoReconnect(true);
+    WiFi.setAutoReconnect(false);
     WiFi.begin(ssid.c_str(), password.c_str());
     return true; // Connection proceeds in the Wi-Fi task.
 }
 
-String Wireless::getSTAState() {
-    if (!staConfigured || wifiMode == WIFI_MODE_NONE) return "disabled";
-    if (WiFi.status() == WL_CONNECTED && WiFi.localIP()) return "connected";
-    return millis() - staStarted < 30000 ? "connecting" : "failed";
+String Wireless::getSTAState() { return networkStatus().state; }
+Wireless::NetworkStatus Wireless::networkStatus() {
+    std::lock_guard<std::mutex> lock(networkMutex); return cached;
 }
-
-bool Wireless::setWifiMode(int mode, String ap_ssid, String ap_password, int wifiChannel, String sta_ssid, String sta_password) {
-    if(mode == WIFI_MODE_NONE) {
-        WiFi.mode(WIFI_OFF);
-        wifiMode = WIFI_MODE_NONE;
-        return false;
-    } else if (mode == WIFI_MODE_AP_STA) {
-        WiFi.mode(WIFI_AP_STA);
-        wifiMode = WIFI_MODE_AP_STA;
-        bool result = WiFi.softAP(ap_ssid.c_str(), ap_password.c_str(), wifiChannel);
-        usbOutput.println(result ? "AP started!" : "AP start failed!");
-        usbOutput.print("AP IP address: ");
-        usbOutput.println(WiFi.softAPIP());
-        setSTA(sta_ssid, sta_password);
-        return result;
-    } else {
-        return false;
+bool Wireless::setWifiMode(int mode, String ap, String pass, int, String sta, String password) {
+    if(!configQueue) configQueue=xQueueCreate(1,sizeof(WifiConfig));
+    if(!configQueue)return false;
+    WifiConfig c{};c.mode=mode;
+    ap.toCharArray(c.ap,sizeof(c.ap));pass.toCharArray(c.pass,sizeof(c.pass));
+    sta.toCharArray(c.sta,sizeof(c.sta));password.toCharArray(c.password,sizeof(c.password));
+    return xQueueOverwrite(configQueue,&c)==pdTRUE;
+}
+void Wireless::startNetworkTask() {
+    if(xTaskCreate([](void* p){for(;;){auto* self=static_cast<Wireless*>(p);self->networkTick();vTaskDelay(pdMS_TO_TICKS(self->phase>=4||!wifiMode?1000:100));}},
+        "WifiStartup",6144,this,1,nullptr)!=pdPASS) {
+        std::lock_guard<std::mutex> lock(networkMutex);cached.state="failed";cached.phase="task failed";
     }
+}
+void Wireless::networkTick() {
+    if(configQueue && xQueueReceive(configQueue,&active,0)==pdTRUE) {
+        // Serialize driver lifetime against commands inspecting/modifying peers.
+        std::lock_guard<std::recursive_mutex> radioLock(mutex);
+        WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);
+        esp_wifi_scan_stop();WiFi.scanDelete();
+        wifiMode=active.mode;connectedOnce=false;everConnected=false;networkAt=millis();
+        if(!wifiMode) {
+            radioReady=false;
+            if(initialized){esp_now_deinit();initialized=false;}
+            if(auto queue=rxQueue.load())xQueueReset(queue);
+            WiFi.mode(WIFI_OFF);phase=0;
+        }
+        else {
+            if(!WiFi.mode(WIFI_STA)) {
+                radioReady=false;phase=5;
+                std::lock_guard<std::mutex> lock(networkMutex);
+                cached.state="failed";cached.phase="radio init failed";return;
+            }
+            WiFi.setSleep(false);radioReady=true;
+            espnowInit(false);
+            {std::lock_guard<std::recursive_mutex> lock(mutex);
+             if(initialized)for(auto& mac:knownMacs){esp_now_peer_info_t peer{};memcpy(peer.peer_addr,mac.data(),6);peer.ifidx=WIFI_IF_STA;if(!radioPeerExists(peer.peer_addr) && esp_now_add_peer(&peer)!=ESP_OK)jsonEnabled=false;}}
+            // WiFi.mode has initialized esp_netif/lwIP. Do not start TCP in setup().
+            if(!servicesStarted && networkReadyCallback){networkReadyCallback();servicesStarted=true;}
+            staConfigured=active.sta[0]!=0;
+            if(staConfigured){WiFi.begin(active.sta,active.password);phase=1;}
+            else {WiFi.scanNetworks(true);phase=2;}
+        }
+    }
+    if(wifiMode && radioReady) {
+        if(phase==1 && WiFi.status()==WL_CONNECTED && WiFi.localIP()) {selectedChannel=WiFi.channel();connectedOnce=true;everConnected=true;phase=3;}
+        if(phase==1 && WifiStartup::transition(phase,false,true,millis()-networkAt)==2) {
+            WiFi.disconnect(false,false);WiFi.scanNetworks(true);phase=2;
+        }
+        if(phase==2) {
+            int n=WiFi.scanComplete();
+            if(WifiStartup::transition(phase,false,n==WIFI_SCAN_RUNNING,millis()-networkAt)==3) {
+                WifiChannelScores scores;
+                for(int i=0;i<n;++i)scores.add(WiFi.channel(i),WiFi.RSSI(i));
+                selectedChannel=scores.best();
+                {std::lock_guard<std::mutex> lock(networkMutex);cached.busy=scores.busy();}
+                esp_wifi_scan_stop();WiFi.scanDelete();phase=3;
+            }
+        }
+        if(phase==3) {
+            bool ok=WiFi.softAP(active.ap,active.pass,selectedChannel,0,1);
+            if(ok && requestedLongRange)espnowInit(true);
+            phase=ok?4:5; // One bounded attempt; failure never restarts the robot.
+        }
+        if(phase==4 && connectedOnce && WiFi.status()!=WL_CONNECTED) {
+            WiFi.disconnect(false,false);connectedOnce=false;
+            // No reconnect or scan after startup. AP retains the last shared channel.
+        }
+    }
+    if(wifiMode && !radioReady)return;
+    NetworkStatus status;status.ssid=active.ap;
+    status.ap=wifiMode?WiFi.softAPIP().toString():"";
+    status.sta=WiFi.status()==WL_CONNECTED&&WiFi.localIP()?WiFi.localIP().toString():"";
+    status.channel=wifiMode?WiFi.channel():0;
+    status.staRssi=getRSSI_STA();status.apRssi=wifiMode?getRSSI_AP():1;
+    status.phase=!wifiMode?"off":phase==1?"connecting":phase==2?"scanning":phase==5?"AP failed":"ready";
+    status.state=!wifiMode?"disabled":!staConfigured?"unconfigured":!status.sta.isEmpty()?"connected":phase==1?"connecting":everConnected?"disconnected":"failed";
+    std::lock_guard<std::mutex> lock(networkMutex);status.busy=cached.busy;cached=status;
 }
 
 int Wireless::getRSSI_STA() {
@@ -106,10 +166,9 @@ int Wireless::getRSSI_STA() {
 }
 
 int Wireless::getRSSI_AP() {
-    wifi_sta_list_t stationList;
-    esp_wifi_ap_get_sta_list(&stationList);
-    wifi_sta_info_t station = stationList.sta[0];
-    return station.rssi;
+    wifi_sta_list_t stationList{};
+    if(esp_wifi_ap_get_sta_list(&stationList)!=ESP_OK || !stationList.num)return 1;
+    return stationList.sta[0].rssi;
 }
 
 String Wireless::getAPIP() {
@@ -160,10 +219,11 @@ bool Wireless::isKnownMac(const uint8_t *mac) {
 
 void Wireless::OnDataRecv(const uint8_t *mac_addr, const uint8_t *data, int data_len) {
     // Wi-Fi callback only copies bounded data; parsing, USB and commands run in a task.
-    if (receiveMode.load()==0 || !rxQueue || data_len < 1 || data_len > 250) return;
+    auto queue=rxQueue.load();
+    if (!radioReady || receiveMode.load()==0 || !queue || data_len < 1 || data_len > 250) return;
     Packet p{}; memcpy(p.mac, mac_addr, 6);
     memcpy(p.text, data, data_len); p.text[249] = 0;
-    if (xQueueSend(rxQueue, &p, 0) != pdTRUE) ++dropped;
+    if (xQueueSend(queue, &p, 0) != pdTRUE) ++dropped;
 }
 
 void IRAM_ATTR Wireless::staticRecvCallback(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
@@ -173,17 +233,20 @@ void IRAM_ATTR Wireless::staticRecvCallback(const esp_now_recv_info_t *info, con
 }
 
 void Wireless::espnowInit(bool longRange) {
+    if(longRange)requestedLongRange=true;
     std::lock_guard<std::recursive_mutex> lock(mutex);
+    if(!radioReady)return;
+    longRange=requestedLongRange.load();
     if (!rxQueue) rxQueue = xQueueCreate(16, sizeof(Packet));
     if (!rxQueue) return;
     if (longRange) {
-        if (esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_LR) == ESP_OK) {
+        if (esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N | WIFI_PROTOCOL_LR) == ESP_OK) {
             usbOutput.println("Long Range Mode enabled for STA");
         } else {
             usbOutput.println("Failed to enable Long Range Mode for STA");
         }
 
-        if (esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_LR) == ESP_OK) {
+        if (esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N | WIFI_PROTOCOL_LR) == ESP_OK) {
             usbOutput.println("Long Range Mode enabled for AP");
         } else {
             usbOutput.println("Failed to enable Long Range Mode for AP");
@@ -242,6 +305,8 @@ void Wireless::macStringToByteArray(const String& macString, uint8_t* byteArray)
 }
 
 bool Wireless::sendEspNowSteps(uint8_t mac[6], int j0, int j1, int j2, int j3) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if(!radioReady || !initialized)return false;
 #ifdef ESP_NOW_SYNC
     espNowMessage.j0 = j0;
     espNowMessage.j1 = j1;
@@ -261,7 +326,7 @@ return false;
 
 bool Wireless::sendEspNow(String macInput, String data) {
     std::lock_guard<std::recursive_mutex> lock(mutex);
-    if (!normalizeMac(macInput)) return false;
+    if (!radioReady || !initialized || !normalizeMac(macInput)) return false;
 #ifndef ESP_NOW_SYNC
     if (macInput.length() != 17) {
         usbOutput.println("invalid MAC address format.");
@@ -292,6 +357,8 @@ bool Wireless::sendEspNow(String macInput, String data) {
 }
 
 bool Wireless::sendEspNowJson(uint8_t mac[6], const JsonDocument& jsonCmdInput) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if(!radioReady || !initialized)return false;
 #ifndef ESP_NOW_SYNC
     serializeJson(jsonCmdInput, espNowMessage.message, sizeof(espNowMessage.message));
 
@@ -324,14 +391,21 @@ bool Wireless::normalizeMac(String& mac) {
     for (int i=0;i<12;i+=2) { if(i) result += ":"; result += mac.substring(i,i+2); }
     mac=result; return true;
 }
+bool Wireless::radioPeerExists(const uint8_t* mac) {
+    return EspNowPolicy::peerExists(radioReady.load(),initialized,[&](){return esp_now_is_peer_exist(mac);});
+}
 bool Wireless::addMacToPeerString(String macInput) {
     std::lock_guard<std::recursive_mutex> lock(mutex);
     if (!normalizeMac(macInput)) return false;
+    if(!radioReady) {
+        uint8_t bytes[6];macStringToByteArray(macInput,bytes);
+        if(!isKnownMac(bytes)){MacAddress address;memcpy(address.data(),bytes,6);knownMacs.push_back(address);}return true;
+    }
     espnowInit(false); if (!initialized) return false;
     uint8_t mac[6]; macStringToByteArray(macInput, mac);
     const bool known=isKnownMac(mac);
     esp_now_peer_info_t peer{}; memcpy(peer.peer_addr,mac,6); peer.ifidx=WIFI_IF_STA;
-    if (!esp_now_is_peer_exist(mac) && esp_now_add_peer(&peer)!=ESP_OK) return false;
+    if (!radioPeerExists(mac) && esp_now_add_peer(&peer)!=ESP_OK) return false;
     if(!known){MacAddress address; memcpy(address.data(),mac,6); knownMacs.push_back(address);} return true;
 }
 void Wireless::addMacToPeer(uint8_t mac[6]) { addMacToPeerString(macToString(mac)); }
@@ -356,12 +430,12 @@ bool Wireless::command(const JsonDocument& in, JsonDocument& out, bool (*persist
         String mac=in["mac"]|"";
         if(!normalizeMac(mac))return fail("invalid_mac");
         uint8_t bytes[6];macStringToByteArray(mac,bytes);
-        bool known=isKnownMac(bytes),radioPeer=esp_now_is_peer_exist(bytes);
+        bool known=isKnownMac(bytes),radioPeer=radioPeerExists(bytes);
         if(!addMacToPeerString(mac)) return fail("peer_add_failed");
         out["config"]["mac"]=mac;
         if(!save()) {
             if(!known) {
-                if(!radioPeer && esp_now_del_peer(bytes)!=ESP_OK)out["error"]="boot_save_failed_peer_rollback_failed";
+                if(radioReady && initialized && !radioPeer && esp_now_del_peer(bytes)!=ESP_OK)out["error"]="boot_save_failed_peer_rollback_failed";
                 knownMacs.erase(std::remove_if(knownMacs.begin(),knownMacs.end(),[&](const MacAddress& v){return memcmp(v.data(),bytes,6)==0;}),knownMacs.end());
             }
             return false;
@@ -371,7 +445,7 @@ bool Wireless::command(const JsonDocument& in, JsonDocument& out, bool (*persist
         if(!in["mac"].is<const char*>() || !normalizeMac(mac))return fail("invalid_mac");
         if(!persist)return fail("settings_storage_unavailable");
         uint8_t bytes[6];macStringToByteArray(mac,bytes);
-        const bool radioPeer=esp_now_is_peer_exist(bytes),known=isKnownMac(bytes);
+        const bool radioPeer=radioPeerExists(bytes),known=isKnownMac(bytes);
         esp_now_peer_info_t previous{};
         // Retain the full radio configuration so a failed file commit can be rolled back.
         if(radioPeer && (esp_now_get_peer(bytes,&previous)!=ESP_OK || esp_now_del_peer(bytes)!=ESP_OK))return fail("peer_delete_failed_settings_unchanged");
@@ -434,7 +508,7 @@ bool Wireless::command(const JsonDocument& in, JsonDocument& out, bool (*persist
         out["ok"]=ok; out["delivery"]="stack_submission_only"; return ok;
     } else if(t==420) {
         out["mac"]=getMac(); out["mode"]=receiveMode.load(); out["enable"]=jsonEnabled; out["allow_all"]=allowAll;
-        out["led"]=ledNotice;out["buzzer"]=buzzerNotice;out["buzzer_supported"]=false;out["ready"]=initialized;
+        out["led"]=ledNotice;out["buzzer"]=buzzerNotice;out["buzzer_supported"]=false;out["ready"]=radioReady.load()&&initialized;
         out["channel"]=WiFi.channel(); out["dropped"]=dropped.load(); out["latest"]=sequence;
         auto peers=out["peers"].to<JsonArray>(); for(auto& mac:knownMacs) peers.add(macToString(mac.data()));
         auto macs=out["macs"].to<JsonArray>();for(auto& mac:controllers) macs.add(mac);
@@ -448,11 +522,12 @@ bool Wireless::command(const JsonDocument& in, JsonDocument& out, bool (*persist
 
 void Wireless::poll() {
     Packet packet;
-    if(!rxQueue || xQueueReceive(rxQueue,&packet,0)!=pdTRUE) return;
+    auto queue=rxQueue.load();
+    if(!queue || xQueueReceive(queue,&packet,0)!=pdTRUE) return;
     JsonDocument event, parsed; bool execute=false, flash=false;
     {
         std::lock_guard<std::recursive_mutex> lock(mutex);
-        if(!receiveMode) return;
+        if(!radioReady || !initialized || !receiveMode) return;
         String mac=macToString(packet.mac);
         bool valid=!deserializeJson(parsed,packet.text);
         bool chat=valid && parsed["espnow_chat"]==1 && parsed["text"].is<const char*>();

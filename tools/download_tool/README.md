@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Portable Windows tool for the Lyo-D42 ESP32-S3 board with 8 MB flash. No Python or PlatformIO installation is required. This is not generic RoboCore firmware. The interface supports Chinese and English.
+Portable Windows tool for the Lyo-D42 ESP32-S3 board with 8 MB flash. No Python or PlatformIO installation is required. The interface supports Chinese and English.
 
 1. Fully extract the ZIP; keep the executable, _internal and bin folders together.
 2. Disconnect motor power and connect a USB data cable. Close serial monitors.
@@ -11,7 +11,7 @@ Portable Windows tool for the Lyo-D42 ESP32-S3 board with 8 MB flash. No Python 
 5. Click Start flashing and wait for success. If connection fails, hold BOOT, press RESET, release BOOT, select the newly enumerated port and retry.
 6. Press RESET if the board does not restart. Default AP: Robot / 12345678, http://192.168.4.1. Saved mission settings take precedence.
 
-The default writes only the four images below, preserving boot.mission and user missions when the partition layout matches. Application settings never read or migrate old NVS. Factory reset explicitly confirms erasing ALL flash, including settings and missions; export needed settings first.
+The default writes only the four images below, preserving boot.mission and user missions when the partition layout matches. Factory reset explicitly confirms erasing ALL flash, including settings and missions; export needed settings first.
 
 | Image | Offset |
 | --- | --- |

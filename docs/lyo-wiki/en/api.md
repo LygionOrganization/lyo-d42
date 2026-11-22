@@ -81,7 +81,7 @@ Drive forward at0.05m/s with0.2m/s² acceleration:
 {"T":804,"v":0.05,"w":0,"accel_mps2":0.2,"soft_stop":true}
 ```
 
-v is m/s, positive forward; w is rad/s, positive counterclockwise. Normal motion enables automatically, so do not keep resending T801. ID1 is the left wheel, ID2 the right; public wheel speed is positive forward. The per-wheel hard cap is **0.32m/s**; continuous targets are scaled together when needed.
+v is m/s, positive forward; w is rad/s, positive counterclockwise. Normal motion enables automatically, so do not keep resending T801. ID42 is the left wheel, ID41 the right; public wheel speed is positive forward. The default and maximum per-wheel speed is **0.50m/s**; continuous targets are scaled together when needed.
 
 Ramp to zero using the selected acceleration:
 
@@ -111,7 +111,7 @@ From rest, turn90° counterclockwise:
 {"T":806,"degrees":90,"speed":0.03,"accel_mps2":0.2,"rid":11,"reliable":true}
 ```
 
-Run these examples separately. distance accepts−100–100m, negative backward; degrees accepts−36000–36000°. speed is wheel speed,0.005 to the configured max_speed, at most0.32m/s. Long tasks are segmented; ground distance and angle require physical calibration.
+Run these examples separately. distance accepts−100–100m, negative backward; degrees accepts−36000–36000°. speed is wheel speed,0.005 to the configured max_speed, at most0.50m/s after explicitly raising the configured limit. Long tasks are segmented; ground distance and angle require physical calibration.
 
 After the start result, keep sending T810 during motion, deceleration and hold until disabled or holding is ended. A successful start is not a completion result.
 
@@ -155,7 +155,7 @@ Then save only the fields to change, for example a10% minimum PWM and a3-second 
 {"T":809,"min_duty":0.1,"timeout_ms":3000,"rid":21,"reliable":true}
 ```
 
-Omitted fields keep their current values. [T809](json-reference.md#chassis) has a complete example. Ranges: can_id1–127, max_speed0.01–0.32m/s, min_duty0.01–1, integer timeout_ms100–60000ms and current1–1000 (register units, not amperes).
+Omitted fields keep their current values. [T809](json-reference.md#chassis) has a complete example. Ranges: can_id1–127, max_speed0.01–0.50m/s, min_duty0.01–1, integer timeout_ms100–60000ms and current1–1000 (register units, not amperes).
 
 Success reports ok:true,saved:true. Settings update in boot.mission instead of appending duplicates. Startup restores settings without motion; rejected saves preserve the original settings.
 
@@ -183,7 +183,7 @@ For continuous monitoring, use GET /api/chassis or GET /api/imu directly. These 
 
 [ESP-NOW communication](esp-now.md) explains peers, authorization, chat, JSON sending, MAC deletion and persistence. The [full ESP-NOW reference](json-reference.md#espnow) contains copyable T410–422 examples.
 
-The [complete functional reference](json-reference.md) also groups bus devices, servos, networking and mission scripts. Extension examples use ID3/ID4; change them for your hardware. ID1/ID2 remain chassis wheels. Use chassis commands for normal driving; raw stepper debugging takes control away from the chassis state machine and requires explicit output disable before leaving.
+The [complete functional reference](json-reference.md) also groups bus devices, servos, networking and mission scripts. Extension examples use ID3/ID4; change them for your hardware. ID42/ID41 remain chassis wheels. Use chassis commands for normal driving; raw stepper debugging takes control away from the chassis state machine and requires explicit output disable before leaving.
 
 ## Handle errors
 
@@ -197,3 +197,8 @@ The [complete functional reference](json-reference.md) also groups bus devices, 
 | ESP-NOW submission succeeds but nothing happens remotely | Check channel, MAC, reception, JSON permission and allowlist; local submission is not remote execution |
 
 Fault handling, braking, ground accuracy and radio behavior need hardware validation. Software replies do not replace checking physical state.
+
+
+[Wi-Fi diagnostics, wired radio shutdown and session protocol](wifi.md).
+
+For streaming brightness, `{"T":807,"brightness":0.4,"reliable":false,"reply":false}` suppresses success replies when rid is omitted. Errors and requests with a rid still produce replies. PWM uses 20 kHz and 10-bit duty. Zero turns the light off and positive brightness starts at the configured min_duty.
