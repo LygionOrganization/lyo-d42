@@ -1,9 +1,9 @@
 from pathlib import Path
-import os,subprocess
+import subprocess
+from msvc import find_vcvars64
 root=Path(__file__).resolve().parents[1]
 out=root/'.pio/chassis_tests';out.mkdir(parents=True,exist_ok=True)
-vs=Path(os.environ.get('ProgramFiles(x86)','C:/Program Files (x86)'))/'Microsoft Visual Studio'
-vc=next(vs.glob('*/BuildTools/VC/Auxiliary/Build/vcvars64.bat'))
+vc=find_vcvars64()
 incs=[root/'test/chassis_stubs',root/'include',root/'src',next((root/'.pio/libdeps').glob('*/ArduinoJson/src'))]
 import sys
 source='can_test.cpp' if '--can' in sys.argv else 'chassis_test.cpp'

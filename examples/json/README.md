@@ -10,6 +10,6 @@ Choose each example individually. These commands target an external STS/SMS posi
 | Assign a new ID | `{"T":13,"old_id":3,"new_id":4,"reliable":true}` | Use a unique old ID and an unused new ID. After `ok:true` and `new_id:4`, query ID 4 |
 | Send a position target to ID 4 | `{"T":11,"id":4,"pos":2047,"spd":100,"acc":10,"reliable":true}` | Select a target within the mechanism’s travel. This moves the servo. Read its actual position with T15 |
 
-Edit `PORT` and `COMMAND` in the [single-command USB example](../python/json_command.py). Use `True` in a Python dictionary. The example adds a `rid` and matches the reply. A position response with `dispatched:true` confirms dispatch. Read position feedback to check arrival. For other devices, see the [JSON command reference](../../docs/lyo-wiki/en/json-reference.md).
+Edit `PORT` and `COMMAND` in the [single-command USB example](../python/json_command.py). Use `True` in a Python dictionary. The example adds a `rid` and matches the reply. A position response with `dispatched:true` confirms dispatch. Read position feedback to check arrival. For other devices, see the [JSON command reference](https://wiki.lygion.ai/en/reference/robots/lyo-d42/json-reference/).
 
 [espnow_chat.jsonl](espnow_chat.jsonl) contains ESP-NOW wireless settings and chat commands. Each line is one complete chassis command that you can paste into the JSON console individually. Configuration commands change device settings.

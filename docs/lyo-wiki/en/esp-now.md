@@ -1,6 +1,10 @@
 # ESP-NOW communication
 
-This section applies to this repository's Lyo-D42 firmware. Factory defaults enable reception and disable JSON control. Devices must share a Wi-Fi channel; joining a router may change the STA channel.
+Put both devices on the same Wi-Fi channel. Joining a router may change the STA channel. Factory settings enable message reception. A separate permission is required for JSON control.
+
+1. Add the receiver's MAC on the sender and check that it appears in the peer list.
+2. Send a text message and check the receiving device's log. The sender's `accepted` flag confirms local submission.
+3. For JSON control, enable T416 on the receiver and authorize the intended sender. Start with a read-only `T808` command.
 
 | T | Example | Behavior |
 | --- | --- | --- |
@@ -15,6 +19,23 @@ This section applies to this repository's Lyo-D42 firmware. Factory defaults ena
 | 420 | `{"T":420,"after":0}` | Read mode, enable, allow_all, macs, peers, led, buzzer, buzzer_supported, ready, channel, dropped, oldest, latest and up to six events after a sequence number. |
 | 421 | `{"T":421,"offset":0}` | Export up to six settings; continue at next if present. Includes Wi-Fi passwords: store securely. |
 | 422 | `{"T":422,"mac":"AA:BB:CC:DD:EE:FF"}` | Remove the radio peer, all matching boot.mission T414 records and T416 allowlist references. Preserve other peers and global policy. Idempotent; never append a T422 startup record. |
+
+## Send an ESP-NOW test message {#chat-example}
+
+1. Verify both devices use the same Wi-Fi channel. In the receiver's web JSON console, send `{"T":411,"mode":1,"reliable":true}`. Check for `ok:true` before continuing.
+2. Add a broadcast peer on the sender, then send a text message. Enter each command separately and wait for its reply.
+
+    ```json
+    {"T":414,"mac":"FF:FF:FF:FF:FF:FF","reliable":true}
+    ```
+
+    ```json
+    {"T":419,"macs":["FF:FF:FF:FF:FF:FF"],"text":"Hello nearby robots","reliable":true}
+    ```
+
+3. Look for the message in the receiver's chat log, or send `{"T":420,"after":0}` and check `events`. `accepted` on the sender confirms local submission. The receiver's event confirms delivery.
+
+T411 and T414 save their settings. Chat works with JSON control disabled. To explicitly disable JSON control, send `{"T":416,"enable":false,"allow_all":false,"macs":[],"reliable":true}` on the receiver. This saves the setting and clears the existing allowlist.
 
 ## Deleting peers
 

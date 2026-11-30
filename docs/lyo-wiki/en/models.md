@@ -1,5 +1,7 @@
 # 3D Models and URDF Assets
 
+Use the complete URDF package for a robot description, or download an individual mesh for a fit check. Verify units, wheel diameter, and track after importing.
+
 ![Lyo-D42 low-poly product model](assets/lyo-d42-model-preview.png)
 
 Creator and attribution: **Lygion**. The model and derived assets use [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): sharing, adaptation and commercial use are allowed with attribution, a license link and an indication of changes. The archive includes the full license and attribution notice.

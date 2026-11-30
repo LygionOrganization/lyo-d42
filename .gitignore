@@ -1,4 +1,8 @@
 .pio/
+# PlatformIO generates these files with paths for the current machine.
+/.vscode/c_cpp_properties.json
+/.vscode/launch.json
+/src/src.ino.cpp
 .upstream/
 __pycache__/
 *.pyc

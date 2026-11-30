@@ -1,6 +1,6 @@
 # Lyo-D42 Rust SDK 1.0.0
 
-Build and test with `cargo test --manifest-path sdk/rust/Cargo.toml`. Use a path dependency:
+Run the commands from the directory containing `Cargo.toml` and `examples/control.rs`. In the full source or examples archive, enter `sdk/rust` first. Build and test with `cargo test --locked`. To use the SDK as a path dependency, set the path from your application to the SDK directory. For example:
 
 ```toml
 [dependencies]
@@ -19,12 +19,12 @@ fn main() -> Result<()> {
 Examples (status only by default):
 
 ```sh
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- usb COM7
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- uart COM8
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- http http://192.168.4.1
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- ws ws://192.168.4.1/ws
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- slcan COM9
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- can can0
+cargo run --locked --example control -- usb COM7
+cargo run --locked --example control -- uart COM8
+cargo run --locked --example control -- http http://192.168.4.1
+cargo run --locked --example control -- ws ws://192.168.4.1/ws
+cargo run --locked --example control -- slcan COM9
+cargo run --locked --example control -- can can0
 ```
 
 `can` uses Linux SocketCAN; `slcan` uses a LAWICEL-compatible adapter on Windows/Linux/macOS and configures CAN at 500 kbit/s (serial link 115200 in the example). Vendor binary USB-CAN adapters are not SLCAN; implement `CanBus` for their vendor API, or use Python's python-can adapter support. `--drive` explicitly moves at 0.03 m/s for one second, then stops.
@@ -38,7 +38,9 @@ Windows builds need Visual Studio C++ Build Tools. Cargo.lock pins tested depend
 The default build supports the device HTTP endpoint without TLS dependencies. Enable the optional `tls` Cargo feature for an HTTPS gateway. WebSocket remains `ws://`. Cargo.lock is included for reproducible example/test dependencies; use `--locked`.
 
 
-Network transports use an explicit session handshake, sequence and 200 ms freshness limit. Wireless ownership has an independent 500 ms watchdog. Never retry failed motion automatically. Use `disable_wifi()` over USB/CAN to disable Wi-Fi and ESP-NOW until reboot (CAN op 13). See [network protocol](../../docs/LYO_D42_WIFI_EN.md).
+Network transports use an explicit session handshake, sequence and 200 ms freshness limit. Wireless ownership has an independent 500 ms watchdog. Never retry failed motion automatically. Use `disable_wifi()` over USB/CAN to disable Wi-Fi and ESP-NOW until reboot (CAN op 13). See the [network protocol in the Wiki](https://wiki.lygion.ai/en/reference/robots/lyo-d42/wifi/).
+
+`imu()` can query the optional sensor on firmware that supports CAN op 14. On CAN, check `valid` before using `accel_g`, `gyro_dps` or `temperature_c`.
 
 The session clock is anchored when the handshake reply arrives, and the returned sequence is retained. Opening a WebSocket alone does not reserve motion control. Another active controller produces a busy error; the transport never retries motion automatically.
 

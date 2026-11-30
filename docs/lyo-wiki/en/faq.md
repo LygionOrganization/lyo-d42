@@ -1,5 +1,15 @@
 # Troubleshooting
 
+Support the chassis with the drive wheels off the ground. Restore read-only feedback before enabling motion again.
+
+| Symptom | Check | What confirms recovery |
+| --- | --- | --- |
+| USB port is missing or silent | Compare the port list with the data cable unplugged and plugged in. Use Type-C USB and close other serial programs | [A read-only USB query](usb-cdc.md) returns wheel feedback |
+| CAN shows only the outgoing `601` frame | Check the physical channel against its `canX`, then check chassis power, the selector, internal CAN connection, termination, and bitrate | [The CAN status query](can.md) returns `581` and three status frames for node `1` |
+| The chassis has an STA address but does not open in a browser | Recheck the IP after boot and check whether the router isolates guests | [The local network test](wifi.md) displays live feedback |
+
+## Driver and feedback errors
+
 |Symptom|Check|
 |---|---|
 |Driver not responding|ID42/ID41,1Mbps motor bus, wiring and battery; working Wi-Fi does not prove motor power|

@@ -1,19 +1,26 @@
-# Host development with direct JSON
+# Develop on a host computer
 
-
-Firmware1.0.0 supports USB CDC, UART0, HTTP, WebSocket and CAN. SDKs use explicit acceleration in m/s² and enforce a0.50m/s wheel speed limit. They never start movement or an independent background heartbeat on connection.
+Use the chassis Type-C USB port if you have a USB data cable. If your host already has CAN, follow the [CAN guide](can.md). Verify a reply before running a motion example. The [host examples](examples.md) list the required dependencies, commands, and expected results.
 
 ## Start with JSON, without an SDK
 
-A computer or SBC can control the chassis by writing one JSON object followed by a newline to USB CDC. `T` selects the command and `rid` matches its reply. Install only `pyserial` in a venv; `json` is part of Python.
+A computer or SBC can send one JSON object followed by a newline over USB CDC. `T` selects the command and `rid` matches its reply. Open a terminal in a directory of your choice, such as `lyo-d42-demo/`. Install `pyserial` in a virtual environment. `json` and `time` come with Python.
 
-```sh
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install pyserial
-# Linux / SBC: .venv/bin/python -m pip install pyserial
+Windows PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install pyserial
 ```
 
-Edit `PORT` and run this read-only example in that venv:
+Linux:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install pyserial
+```
+
+Save the following as `lyo-d42-demo/read_usb_brief.py` and set `PORT` to the actual port:
 
 ```python
 import json
@@ -41,6 +48,8 @@ with serial.Serial(PORT, 115200, timeout=0.1, write_timeout=1) as port:
     raise TimeoutError("No matching reply")
 ```
 
+From that directory, run `.\.venv\Scripts\python.exe read_usb_brief.py` on Windows or `.venv/bin/python read_usb_brief.py` on Linux. The brief reply should contain `rid: 1`. See the [Python library guide](python-libraries.md) for other dependencies and helper files.
+
 Use `{"T":807,"brightness":0.2,"rid":1,"reliable":False}` as the Python request for lighting. T804 controls velocity; T805/T806 control distance/angle. T800 hard-stops without a JSON execution reply. Only fresh motion commands or explicit heartbeat should sustain motion; queries and light commands do not renew heartbeat.
 
 `examples/python/usb_cdc/` and `ws/` each contain four SDK-free JSON scripts: breathing light, velocity, distance/angle and feedback. Edit `ADDRESS`; motion examples remain read-only until `RUN_MOTION = True`. They use0.03 m/s and small movements such as ±5 cm / ±15°. Keep the `examples/python/` layout, or copy the self-contained `direct_json/` folder including `json_link.py`.
@@ -55,7 +64,7 @@ Peripheral CAN frames can also be sent using JSON: `{"T":501,"id":291,"ext":fals
 
 The host sends JSON to the chassis over USB CDC. The chassis handles the peripheral bus protocol and returns feedback over USB. For an external STS/SMS servo, read position with `{"T":15,"id":3}` or assign a new ID with `{"T":13,"old_id":3,"new_id":4,"reliable":true}`. Check that the old ID is unique and the new ID is unused. After confirmation, query ID 4 or send it a T11 position target. Avoid chassis wheel IDs 41 and 42 and broadcast addresses when writing to peripherals.
 
-See `examples/json/README.md` in the source package for individual requests and their replies. Paste a command into the Web JSON console or edit the port and command in `examples/python/json_command.py`. Choose commands for the connected device in the [JSON reference](json-reference.md).
+The [peripheral JSON example](json-examples.md#peripherals) includes commands for reading position, changing an ID, and sending a position target. It shows what to check in each reply. Choose commands for other devices in the [JSON reference](json-reference.md).
 
 ## Optional Python / Rust SDKs
 
@@ -63,7 +72,8 @@ Use the SDKs below when you want high-level methods or CAN adapter support. They
 
 ## Downloads
 
-- [Complete source, SDKs and examples](assets/Lyo-D42-1.0.0-source.zip)
+- [Current examples and SDKs](assets/lyo-d42-examples.zip) for USB CDC, WebSocket, Linux SocketCAN, peripheral JSON, ESP-NOW, and Arduino
+- [Released firmware source, SDKs, and original examples](assets/Lyo-D42-1.0.0-source.zip). Use the current examples archive above for `examples/python/linux_spi_can/`.
 - [Python SDK](assets/Lyo-D42-1.0.0-python-sdk.zip)
 - [Rust SDK](assets/Lyo-D42-1.0.0-rust-sdk.zip)
 - [Portable Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip)
@@ -71,7 +81,7 @@ Use the SDKs below when you want high-level methods or CAN adapter support. They
 - [Build and SHA256 manifest](assets/manifest.json)
 - [SHA256SUMS](assets/SHA256SUMS.txt)
 
-These are final software release artifacts, not hardware qualification. See docs/RELEASE_VALIDATION.md in the source. Firmware offsets are in the package; never flash application-only firmware.bin at0x0.
+See the [release validation scope](development.md#validation-scope) for the software checks and hardware checks. [Firmware recovery](development.md#restore-firmware) lists the image offsets and the downloader verification command.
 
 ## Start with state queries
 
@@ -85,16 +95,18 @@ python sdk/python/examples/control.py ws ws://192.168.4.1/ws
 cargo run --manifest-path sdk/rust/Cargo.toml --example control -- http http://192.168.4.1
 ```
 
-Standalone Python ZIP: install `.[all]` in its root and run examples/control.py. Standalone Rust ZIP: use its Cargo.toml. Rust requires a Rust toolchain and the platform linker/C++ build tools. Both SDKs include English README, comments and AGENTS.md.
+For the standalone Python ZIP, run `python -m pip install '.[all]'` from the directory containing `pyproject.toml`, then run `python examples/control.py usb COM7`. For the standalone Rust ZIP, run `cargo run --locked --example control -- usb COM7` from the directory containing `Cargo.toml`. The `sdk/python/` and `sdk/rust/` prefixes in the source-root commands apply only to the complete source and examples archives. Rust requires a toolchain and the platform linker.
+
+To use HTTP from your own Python project, [install the SDK in `lyo-d42-demo/.venv`](python-libraries.md#install-sdk). HTTP only needs the SDK itself. Save this snippet as `lyo-d42-demo/read_http.py` and use the actual chassis IP:
 
 ```python
 from lyo_d42 import Client, HttpTransport
 
 with Client(HttpTransport('http://192.168.4.1')) as robot:
     print(robot.status())
-    # Explicit opt-in only:
-    # robot.drive_for(0.03, 0, 0.2, 1)
 ```
+
+From `lyo-d42-demo/`, run `.\.venv\Scripts\python.exe read_http.py` on Windows or `.venv/bin/python read_http.py` on Linux. It prints chassis status and wheel feedback.
 
 Add --drive to the CLI only to request a bounded1second0.03m/s demo. drive_for requests a hard stop on completion/error; it is not a soft-stop example.
 
@@ -117,4 +129,4 @@ Current is optional raw register data. Check current_valid and do not label it c
 
 ## Example directory guide
 
-Start at `examples/README.md` in the source package. `examples/python/` provides minimal state and JSON clients, `examples/json/` contains peripheral control and ESP-NOW chat commands to send to the chassis. Installable libraries live in `sdk/python/` and `sdk/rust/`; each includes its multi-transport `examples/control.*`. Load-testing utilities live in `tools/diagnostics/`.
+Use the [host examples](examples.md) to choose between direct JSON, Linux SPI CAN, and the Python or Rust SDK. Each guide identifies its download, working directory, and expected reply. For USB load testing, see [continuous USB input](usb-cdc.md#continuous-usb-input).

@@ -1,6 +1,6 @@
 # Complete JSON Command Reference
 
-Choose a function and expand it to copy a complete JSON command. Parameter notes stay with each function.
+Choose a function and expand a command. Check the target device, ID, and units before copying its JSON. The notes below each example explain its parameters.
 
 Start with the [JSON interface guide](api.md) for transports, high-frequency/reliable slots and result handling.
 
@@ -217,6 +217,28 @@ See [ESP-NOW communication](esp-now.md) for pairing, permissions, chat and delet
     ```
 
     Set fields as shown; verify target hardware and power before execution.
+
+### T741 · Calibrate roll and pitch to level {#t741}
+
+```json
+{"T":741,"save":true,"reliable":true}
+```
+
+Place the chassis on a level surface and keep it still. The command above captures the current gravity direction and writes the roll and pitch reference to `boot.mission`.
+
+| Task | JSON | Result |
+| --- | --- | --- |
+| Zero for this boot | `{"T":741,"save":false,"reliable":true}` | Uses the current pose as the level reference. The next boot loads the saved reference |
+| Restore the default reference | `{"T":741,"roll_deg":0,"pitch_deg":0,"save":true,"reliable":true}` | Sets both reference angles to zero and saves them |
+| Verify the zero | `{"T":740,"reliable":true}` | Keep the chassis still. Expect `tilt.valid: true` and `tilt.roll` and `tilt.pitch` near 0° |
+
+`save` is a boolean and defaults to `true`. Supply `roll_deg` and `pitch_deg` together when setting explicit angles. The units are degrees. Roll ranges from −180 to 180 and pitch from −90 to 90.
+
+A successful reply contains `ok:true`, the reference angles `roll_deg` and `pitch_deg`, and whether the setting was persisted in `saved`. Read the angles in `tilt` to verify the zero.
+
+Send T741 over a [JSON interface](api.md). CAN op14 reads IMU data. Level calibration updates the roll and pitch reference while leaving raw acceleration and angular-velocity readings unchanged.
+
+If the reply reports `imu_no_fresh_sample` or `imu_invalid_gravity`, hold the chassis still and check T740 first. `boot_save_failed_settings_unchanged` reports a failed save and retains the previous reference.
 
 ## Wi-Fi and message outputs {#network}
 

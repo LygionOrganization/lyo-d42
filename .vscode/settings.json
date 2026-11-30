@@ -1,3 +1,12 @@
 {
-    "cmake.sourceDirectory": "D:/Backup/Documents/PlatformIO/Projects/lylumo/models/lyo-d42"
+    "cmake.sourceDirectory": "${workspaceFolder}/models/lyo-d42",
+    "python.analysis.extraPaths": [
+        "./examples/python",
+        "./examples/python/direct_json",
+        "./sdk/python",
+        "./test",
+        "./tools",
+        "./tools/diagnostics",
+        "./tools/download_tool"
+    ]
 }

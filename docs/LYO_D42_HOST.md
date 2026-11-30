@@ -1,7 +1,9 @@
 # 上位机开发：直接 JSON 通信
 
 
-适用于Lyo-D42固件 **1.0.0**。先查询状态，再明确启用低速例程。最高速度0.50m/s；所有新运动例程同时发送m/s²加速度。默认心跳3秒，同一时刻只使用一个控制源。
+适用于 Lyo-D42 固件 **1.0.0**。先确认能读取两轮状态。架空驱动轮并关闭其他驾驶程序后，再显式启用低速动作。底盘最高轮速为 0.50 m/s，有线运动看门狗默认 3 秒。
+
+按连接方式打开 Wiki 操作页：[USB CDC 和 WebSocket](https://wiki.lygion.ai/reference/robots/lyo-d42/json-examples/)、[Linux SPI CAN](https://wiki.lygion.ai/reference/robots/lyo-d42/linux-spi-can-examples/)或 [Python/Rust SDK](https://wiki.lygion.ai/reference/robots/lyo-d42/examples/#sdk-examples)。
 
 ## 从 JSON 开始：无需 SDK
 
@@ -117,7 +119,7 @@ Python/Rust均提供twist、左右轮速度、定距、定角、心跳、驻坡�
 - Serial/WS忽略无关消息并匹配rid；CAN匹配node、seq、ACK和完整分片。
 - 无自动重发运动；错误时先读状态。关闭transport不会自动发送停止，防止只读客户端退出影响别的控制源。
 - 定距、转角和柔性停止要持续heartbeat，直到完成。CAN没有JSON state名称，可结合enabled、轮速和驻坡策略处理完成，不伪造地面里程。
-- `current_raw`是驱动反馈原始值，不是A；`current_valid=false`不能解读为无电流。
+- `current_raw` 在驱动确认扭矩关闭时为 0，输出开启时来自可选驱动反馈。使用前检查 `current_valid`。原始值未校准为安培。
 
 ## 与ROS2/导航应用连接
 

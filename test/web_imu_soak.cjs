@@ -7,7 +7,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.route('**/api/imu',async route=>{
   ++inflight;maximum=Math.max(maximum,inflight);++count;
   await new Promise(r=>setTimeout(r,count%31===0?400:5));
-  await route.fulfill({json:{T:740,ok:true,sample_count:count*12,accel_g:[0,0,-1],gyro_dps:[0,0,0],temperature_c:25}});
+  await route.fulfill({json:{T:740,ok:true,sample_count:count*12,accel_g:[0,-1,0],gyro_dps:[0,0,0],temperature_c:25,tilt:{valid:true,roll:0,pitch:0}}});
   --inflight;
  });
  page.on('request',r=>{if(r.url().endsWith('/api/cmd'))++commands});

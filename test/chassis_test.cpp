@@ -170,27 +170,43 @@ int main(){
  assert(lyo_d42::speedRegister(10)==546&&lyo_d42::speedRegister(-10)==-546);
  assert(std::abs(lyo_d42::maxSpeed-0.50)<0.0001);
 
+ const int readsBeforeIdle=fake::currentReads;
  LyoD42 ramp;ramp.begin();
- JsonDocument amps;ramp.snapshot(amps);assert(amps["wheels"][0]["current_raw"]==123 && amps["wheels"][1]["current_raw"]==-45);
+ JsonDocument amps,readStatus;readStatus["T"]=808;
+ auto assertZeroCurrent=[&]{
+   amps.clear();assert(ramp.handle(readStatus,amps,testClock)&&amps["ok"]==true);
+   for(int i=0;i<2;++i)assert(amps["wheels"][i]["current_valid"]==true && amps["wheels"][i]["current_raw"]==0);
+ };
+ assertZeroCurrent();poll(ramp,500);assertZeroCurrent();
+ assert(fake::currentReads==readsBeforeIdle); // Ignore the driver's retained 150 with outputs off.
  assert(!command(ramp,"{\"T\":804,\"v\":0.1,\"w\":0,\"accel_mps2\":0}"));
  assert(!command(ramp,"{\"T\":804,\"v\":0.1,\"w\":0,\"accel_mps2\":0.2,\"acc\":15}"));
  assert(command(ramp,"{\"T\":803,\"left\":0.1,\"right\":0.05,\"accel_mps2\":0.2}"));
  poll(ramp,50);assert(std::abs(ramp.appliedLeft_-.01)<1e-6 && std::abs(ramp.appliedRight_-.005)<1e-6);
  for(int i=0;i<10;++i)poll(ramp,50);assert(std::abs(ramp.appliedLeft_-.1)<1e-6);
+ ramp.snapshot(amps);assert(amps["wheels"][0]["current_raw"]==123 && amps["wheels"][1]["current_raw"]==-45);
  assert(command(ramp,"{\"T\":804,\"v\":0,\"w\":0,\"accel_mps2\":0.2,\"soft_stop\":true}"));
  poll(ramp,50);assert(ramp.enabled_&&ramp.appliedLeft_>.08);
- for(int i=0;i<12;++i)poll(ramp,50);assert(!ramp.enabled_&&fake::torque[0]==0&&fake::torque[1]==0);
+ for(int i=0;i<12;++i)poll(ramp,50);assert(!ramp.enabled_&&fake::torque[0]==0&&fake::torque[1]==0);assertZeroCurrent();
  assert(command(ramp,"{\"T\":811,\"hold\":true}"));
  assert(command(ramp,"{\"T\":804,\"v\":0.1,\"w\":0,\"accel_mps2\":0.2}"));
  for(int i=0;i<12;++i)poll(ramp,50);
  assert(command(ramp,"{\"T\":804,\"v\":0,\"w\":0,\"accel_mps2\":0.2}"));
  for(int i=0;i<12;++i)poll(ramp,50);assert(ramp.hold_&&fake::holdCurrent==60);
+ ramp.snapshot(amps);assert(amps["wheels"][0]["current_valid"]==true && amps["wheels"][0]["current_raw"]==123);
  fake::reenableOnTarget=true;assert(command(ramp,"{\"T\":811,\"hold\":false}"));
- assert(!ramp.releasePending_&&fake::torque[0]==0&&fake::torque[1]==0);fake::reenableOnTarget=false;
+ assert(!ramp.releasePending_&&fake::torque[0]==0&&fake::torque[1]==0);assertZeroCurrent();fake::reenableOnTarget=false;
  assert(command(ramp,"{\"T\":804,\"v\":0.1,\"w\":0,\"accel_mps2\":0.2}"));poll(ramp,50);
  fake::ignoreDisable=true;command(ramp,"{\"T\":800}");assert(ramp.releasePending_);
- fake::ignoreDisable=false;poll(ramp,110);assert(!ramp.releasePending_&&fake::torque[0]==0&&fake::torque[1]==0);
- fake::currentUnsupported=true;poll(ramp,600);ramp.snapshot(amps);assert(amps["wheels"][0]["current_valid"]==false);fake::currentUnsupported=false;
+ ramp.snapshot(amps);assert(amps["wheels"][0]["current_valid"]==false && amps["wheels"][0]["current_raw"].isNull());
+ fake::ignoreDisable=false;fake::failTorqueReadId=41;poll(ramp,110);assert(ramp.releasePending_);
+ ramp.snapshot(amps);assert(amps["wheels"][0]["current_valid"]==true && amps["wheels"][0]["current_raw"]==0);
+ assert(amps["wheels"][1]["current_valid"]==false && amps["wheels"][1]["current_raw"].isNull());
+ fake::failTorqueReadId=0;poll(ramp,110);assert(!ramp.releasePending_&&fake::torque[0]==0&&fake::torque[1]==0);assertZeroCurrent();
+ fake::currentUnsupported=true;poll(ramp,600);assertZeroCurrent();
+ assert(command(ramp,"{\"T\":804,\"v\":0.1,\"w\":0}"));poll(ramp,110);ramp.snapshot(amps);
+ assert(amps["wheels"][0]["current_valid"]==false && amps["wheels"][0]["current_raw"].isNull());
+ assert(ramp.enabled_);fake::currentUnsupported=false;
  assert(command(ramp,"{\"T\":804,\"v\":0.1,\"w\":0,\"accel_mps2\":0.01}"));poll(ramp,50);
  poll(ramp,3000);assert(!ramp.enabled_&&!ramp.ramp_); // Watchdog bypasses a slow ramp.
  assert(command(ramp,"{\"T\":804,\"v\":0.1,\"w\":0,\"accel_mps2\":0.2}"));poll(ramp,50);

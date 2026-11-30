@@ -1,20 +1,20 @@
 # 让 AI 帮我写第一个底盘程序
 
-下载[配套 SDK 或完整源码](host.md)。把**解压后的项目文件夹**作为 AI 编程工具的工作目录：独立 Python 包打开有 `pyproject.toml` 和 `AGENTS.md` 的那层；完整源码打开有 `platformio.ini` 的那层。项目根目录与 SDK 目录的 `AGENTS.md` 会告诉 AI 这一版有哪些接口、例程在哪里、怎样验证。你也可以直接跟[USB](usb-cdc.md)或[CAN](can.md)教程手写。
+下载[配套 SDK 或完整源码](host.md)，解压后打开项目目录。让 AI 先读适用的 `AGENTS.md` 和 Python SDK。完整源码的 SDK 例程在 `sdk/python/examples/control.py`。独立 SDK 的例程在含 `pyproject.toml` 的目录下，路径是 `examples/control.py`。
 
-### 1. 先证明能读到状态
+## 1. 先读底盘状态
 
 在已接好线的电脑上，把方括号换成实际值，粘贴下面的话：
 
-> 我用 [Windows / Linux]，通过 [原生 USB CDC / SocketCAN] 连接 Lyo-D42 1.0.0，端口或接口是 [COM5 / /dev/ttyACM0 / can0]，CAN 节点为 [1]。先读适用的 AGENTS.md、Python SDK 和 examples/control.py。请帮我从当前目录安装对应依赖，只运行状态查询，列出实际命令，解释 ready、enabled 和两轮 valid。请区分真实回复、模拟数据和超时。
+> 我用 [Windows / Linux]，通过 [原生 USB CDC / SocketCAN] 连接 Lyo-D42 1.0.0，端口或接口是 [COM5 / /dev/ttyACM0 / can0]，CAN 节点为 [1]。先按下载包的目录结构找到 Python SDK 例程。请列出运行目录和实际命令，只查询状态，并解释 ready、enabled 和两轮 valid。请区分真实回复、模拟数据和超时。
 
-### 2. 状态正常后，前进一秒再停
+## 2. 状态正常后，前进一秒再停
 
 确认两轮反馈有效、驱动轮架空，并退出其他驾驶程序，再发：
 
 > 我已在 [系统] 通过 [连接方式和端口] 成功读到两轮状态。请读本项目 AGENTS.md，复用 SDK 写一个默认只读的示例；只有显式加 --drive 才以 0.03 m/s 直行 1 秒，加速度 0.2 m/s²。用项目已有的限时控制函数，说明何时更新目标、何时尝试强制停车，以及 Ctrl+C、拔线后分别会怎样。给出命令和停稳后复查状态的方法。
 
-### 3. 看日志定位故障
+## 3. 看日志定位故障
 
 保持车轮静止，复制终端原始报错，再发：
 
@@ -31,7 +31,7 @@
 
 先按 [USB 教程](usb-cdc.md)跑通只读查询。下面是填好的 Windows 示例，把 COM5 换成你看到的端口，再整段复制。
 
-> 我在 Windows 电脑上打开了 Lyo-D42 项目目录，已经用原生 USB CDC 在 COM5 读到底盘状态。先读适用的 AGENTS.md、Python SDK 和 control.py。请帮我做一个最小网页控制台：浏览器访问 localhost，由绑定在本机回环地址的服务独占 USB 连接。给我完整文件、安装和启动命令、网页地址，并指出以后换成 CAN 要改哪一处传输配置。
+> 我在 Windows 电脑上打开了 Lyo-D42 完整源码目录，已经用原生 USB CDC 在 COM5 读到底盘状态。先读适用的 AGENTS.md、Python SDK 和 sdk/python/examples/control.py。请帮我做一个最小网页控制台：浏览器访问 localhost，由绑定在本机回环地址的服务独占 USB 连接。给我完整文件、安装和启动命令、网页地址，并指出以后换成 CAN 要改哪一处传输配置。
 >
 > 页面显示连接状态和从真实回复读取的轮速，提供“连接”“使能驾驶”“按住前进”和“停车”。连接后只查状态，把“使能驾驶”做成本次操作的明确许可。按住时让后端以 0.03 m/s、0.2 m/s² 发送新鲜的低速目标。松开或点停车就尝试停车。后端给按住输入设短有效期；就算浏览器关闭、失焦或断网而没有发出最后一次松开事件，输入过期也要终止运动并尝试停车。旧页面请求和重连不得恢复上次动作。USB 拔出时显示失联，区分软件已请求停车和底盘已实际停稳。
 >

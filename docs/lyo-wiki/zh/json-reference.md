@@ -1,6 +1,6 @@
 # 完整 JSON 功能指令
 
-按功能选择指令，展开即可复制完整 JSON。参数说明紧跟对应功能，不需要先查字段总表。
+先选功能，再展开一条指令。复制 JSON 前核对目标设备、ID 和单位。每条指令下方列出参数及用途。
 
 第一次调用先看 [JSON 接口使用指南](api.md)，其中说明发送方式、高频槽、可靠槽和结果读取。
 
@@ -217,6 +217,28 @@
     ```
 
     按示例字段设置参数；执行前确认目标设备和供电。
+
+### T741 · 横滚与俯仰校准回零 {#t741}
+
+```json
+{"T":741,"save":true,"reliable":true}
+```
+
+底盘放在水平面上并保持静止。上方命令采集当前重力方向，将横滚和俯仰的参考写入 `boot.mission`。
+
+| 操作 | JSON | 结果 |
+| --- | --- | --- |
+| 临时回零 | `{"T":741,"save":false,"reliable":true}` | 用当前姿态作为水平参考，重启后读回已保存的参考 |
+| 恢复默认参考 | `{"T":741,"roll_deg":0,"pitch_deg":0,"save":true,"reliable":true}` | 将两轴参考设为 0 并保存 |
+| 检查回零 | `{"T":740,"reliable":true}` | 保持底盘静止。`tilt.valid` 应为 `true`，`tilt.roll` 和 `tilt.pitch` 应接近 0° |
+
+`save` 是布尔值，省略时默认为 `true`。指定角度时必须同时填 `roll_deg` 和 `pitch_deg`。单位为度，横滚范围为 −180 到 180，俯仰为 −90 到 90。
+
+成功回复包含 `ok:true`、参考角 `roll_deg`、`pitch_deg` 和是否写入配置的 `saved`。参考角描述水平基准相对于出厂参考的角度。验证回零时看 `tilt` 内的读数。
+
+使用 [JSON 接口](api.md)发送 T741。CAN op14 用来读 IMU 数据。回零只更新横滚与俯仰参考，原始加速度和角速度读数不变。
+
+若返回 `imu_no_fresh_sample` 或 `imu_invalid_gravity`，让底盘保持静止，先用 T740 检查数据。`boot_save_failed_settings_unchanged` 表示写入失败，原参考仍有效。
 
 ## Wi-Fi 与消息输出 {#network}
 

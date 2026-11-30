@@ -1,6 +1,6 @@
 # Python examples with direct JSON
 
-USB CDC needs only `pyserial`; `json` is included in Python. Local `ws://` examples use the standard library. No script imports `lyo_d42` or requires the chassis SDK.
+USB CDC needs only `pyserial`; `json` is included in Python. Local `ws://` examples use the standard library. The USB CDC and WebSocket scripts run without the chassis SDK.
 
 ```sh
 python -m venv .venv
@@ -21,6 +21,6 @@ Set `RUN_MOTION = True` in the script to run the short sequence. `02_velocity.py
 
 Each accepted T804 velocity target renews the motion watchdog. The examples send every 100 ms. USB defaults to 3 seconds. Read `timeout_ms` in a full T808 reply for the current setting. WS also stops after 500 ms without fresh control. Status and lighting do not renew motion.
 
-[05_can_peripheral.py](direct_json/05_can_peripheral.py) sends a CAN 2.0A standard peripheral frame through T501 JSON. Set the device's ID/data and enable `SEND_FRAME`. [can/01_status.py](can/01_status.py) queries the chassis through a CAN adapter; it additionally requires `python-can` and adapter drivers, at500 kbit/s with11-bit standard IDs.
+[05_can_peripheral.py](direct_json/05_can_peripheral.py) sends a CAN 2.0A standard peripheral frame through T501 JSON. Set the device's ID/data and enable `SEND_FRAME`. For chassis feedback, motion and wireless shutdown over Linux SocketCAN, see the [Linux SPI CAN examples](linux_spi_can/README.md).
 
 [serial_status.py](serial_status.py) is a minimal read-only entry; [json_command.py](json_command.py) sends one editable JSON command. The [Python SDK](../../sdk/python/README.md) is optional.

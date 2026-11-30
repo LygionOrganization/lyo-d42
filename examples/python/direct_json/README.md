@@ -1,15 +1,19 @@
 # Direct JSON examples — no SDK
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Wiki guide](https://wiki.lygion.ai/en/reference/robots/lyo-d42/json-examples/)
 
 USB CDC requires only `pyserial`. JSON, sockets, threading and the other utilities are included in Python; do not install a third-party package named `json`. Local WebSocket mode uses only the standard library and does not import pyserial.
+
+## Verify wheel feedback first
+
+Run from the directory containing `examples/`. Set `ADDRESS` in `04_feedback.py` to the detected port. The script prints estimated odometry when wheel feedback is valid and IMU readings when a sensor is present. Press `Ctrl+C` to exit.
 
 Windows:
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install pyserial
-.venv\Scripts\python.exe examples/python/direct_json/01_led_breathe.py
+.venv\Scripts\python.exe examples/python/direct_json/04_feedback.py
 ```
 
 Linux / SBC:

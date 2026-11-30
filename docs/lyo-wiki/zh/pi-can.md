@@ -1,6 +1,6 @@
 # 用一条 CAN 2+2 线束连接树莓派
 
-本例选择 **Raspberry Pi 4B、Raspberry Pi OS Bookworm 和微雪 2-CH CAN HAT+**，扩展板保持出厂 SPI/中断焊盘设置。准备 Lyo-D42、配套 5S 电池、能明确区分四个触点的 CAN 2+2 配套线束、铜柱和万用表。已有 CAN 经验可直接看[通用 CAN 测试](can.md)；想让 AI 帮写程序见[开发提示词](ai.md)。
+本例使用 **Raspberry Pi 4B、Raspberry Pi OS Bookworm 和微雪 2-CH CAN HAT+**。扩展板采用出厂的 SPI 和中断设置。准备 Lyo-D42、配套 5S 电池、各触点定义明确的 CAN 2+2 线束、铜柱和万用表。其他 SPI CAN 模块也可沿用 [SocketCAN 流程](can.md)，接线、供电及设备树配置按模块资料核对。
 
 ## 1. 分清同一线束上的两条路径
 
@@ -36,13 +36,19 @@ dtoverlay=mcp2515,spi1-2,oscillator=16000000,interrupt=13
 ```sh
 ip -brief link
 sudo dmesg | grep -Ei 'mcp251|spi1'
-for dev in /sys/class/net/can*; do echo "$dev -> $(readlink -f "$dev/device")"; done
+for dev in /sys/class/net/can*; do [ -e "$dev" ] && echo "$dev -> $(readlink -f "$dev/device")"; done
 ```
 
-找设备路径对应 **spi1.1** 的网络接口，它与本例接线的 **CAN_0** 相对应。另一片控制器在 spi1.2。Linux 分配的 can0/can1 名称可能不同。未出现接口时先检查 HAT 插合、3.3 V 跳线、SPI 与设备树设置。
+插在板上 **`CAN_0`** 时，使用设备路径以 **`spi1.1`** 结尾的 Linux 接口。`spi1.2` 对应板上 `CAN_1`。Linux 在驱动注册时分配 `can0` 和 `can1`，一次实测中 `CAN_0` 对应 `can1`。接口配置前显示 `DOWN` 属正常现象。
 
 ## 3. 从树莓派发出第一次运动指令
 
 回到[通用 CAN 教程](can.md)，将命令中的 can0 换成本机刚识别的接口，位速率设为 **500000**。先运行 candump 和只读请求，收到默认节点的 `581` 及 `181/281/381` 后安装 Python SDK。先运行例程的只读形式，再架空车轮加 `--drive` 完成一秒直行，确认车轮停稳，再读一次状态。
 
-若接口存在却只有发送帧，先核对所连接的 CAN_0 与 spi1.1 是否对应，再看底盘供电、开关、终端和节点。板上 CAN_0、CAN_1 互测只能验证 HAT 两路间通信。以**收到真实底盘状态、观察到车轮动作并停稳、树莓派带载保持供电**作为整套组合的实机验收。
+| 现象 | 检查 |
+| --- | --- |
+| 重启后没有 CAN 接口 | 核对生效的 `config.txt`、HAT 插合和 3.3 V 跳线。仅在 `raspi-config` 启用 SPI 还需添加控制器配置 |
+| 找不到 `candump` 或 `cansend` | 安装 `can-utils` |
+| 监听窗口只显示 `601` | 在两个终端运行监听和发送，使用同一个 `canX`。核对底盘供电、CAN 档和底盘内部 CAN 线是否接通 |
+
+实机验收还要观察车轮动作及停稳，并检查树莓派带载时供电是否稳定。下一步见 [Linux SPI CAN 例程](linux-spi-can-examples.md)。

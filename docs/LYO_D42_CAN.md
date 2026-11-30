@@ -1,5 +1,7 @@
 # CAN 总线控制教程
 
+准备支持经典 CAN 的主机接口，先用 `candump` 验证底盘有应答。要在 Linux 上读反馈、试车或配置开机关闭无线，按 [Wiki 操作指南](https://wiki.lygion.ai/reference/robots/lyo-d42/linux-spi-can-examples/)运行对应脚本。
+
 ## CAN 2.0A 与外设共用总线
 
 底盘控制和 Web「CAN」页发送外设指令均使用 **CAN 2.0A、11 位标准数据帧、500 kbit/s**。原始外设帧允许 0–8 字节；底盘控制请求固定 8 字节。拒绝扩展帧、RTR 和 CAN FD。
@@ -16,7 +18,7 @@ Web 外设控制使用外设自己的 ID 和数据格式。例如在 JSON 控制
 
 这是 ID `0x123` 的标准帧，`id` 在 JSON 中为十进制。`ext` 可省略或为 `false/0`；`true/1` 会被拒绝。请按外设文档替换 ID 和数据。成功仅表示本地 CAN 驱动接受发送，不表示外设已执行。Web 接收监视显示 `T501`、`direction:"rx"`，有 20 帧/秒显示上限，不能用作无损总线记录器。
 
-直接 JSON 外设示例：源码 `examples/python/direct_json/05_can_peripheral.py`，无需安装底盘 SDK。CAN 适配器查询底盘示例：`examples/python/can/01_status.py`，需要 `python-can` 和适配器驱动。
+直接 JSON 外设示例为源码 `examples/python/direct_json/05_can_peripheral.py`。Linux SocketCAN 的状态、运动、反馈、无线关闭和硬停见 [Linux SPI CAN 单元例程](../examples/python/linux_spi_can/README.zh-CN.md)。
 
 ## 硬件与接线
 
@@ -26,7 +28,7 @@ CAN 2+2接口中的电源触点是电池电压。不要将电池正极接入适�
 
 ## Linux SocketCAN
 
-适配器驱动成功后先配置500kbit/s；替换can0为实际接口：
+安装适配器驱动及 `can-utils` 后，将 `can0` 换成实际接口。将接口设为 500 kbit/s，再开启监听：
 
 ```sh
 sudo ip link set can0 down
@@ -40,7 +42,7 @@ USB-CAN是否支持SocketCAN取决于型号/固件。Windows PCAN、Vector等需
 
 ## 先读状态，不运动
 
-默认node=1。以下使用seq=42，标准帧ID `601`，8字节数据：
+保持 `candump` 运行，在第二个终端发送下面的只读查询。底盘节点为 1，序号为 `0x2A`，帧 ID 为 `0x601`：
 
 ```sh
 cansend can0 601#2A08000000000000
@@ -50,11 +52,23 @@ cansend can0 601#2A08000000000000
 
 ## Python SDK（跨适配器）
 
-解压[项目源码](LYO_D42_HOST.md)后：
+在包含 `sdk/python/` 和 `examples/python/linux_spi_can/` 的当前源码或[例程包](https://wiki.lygion.ai/reference/robots/lyo-d42/examples/)根目录运行。将 `can0` 换成实际的 SocketCAN 接口：
+
+```sh
+python -m pip install './sdk/python[can]'
+python examples/python/linux_spi_can/01_status.py can0 --node 1
+```
+
+确认两轮反馈有效且车轮静止后，架空驱动轮，再显式允许短时动作：
+
+```sh
+python examples/python/linux_spi_can/02_motion.py can0 --node 1 --drive
+```
+
+如果使用 PCAN，在同一个源码或例程包根目录运行：
 
 ```powershell
-python -m pip install "./sdk/python[all]"
-python sdk/python/examples/control.py can can0 --interface socketcan
+python -m pip install "./sdk/python[can]"
 python sdk/python/examples/control.py can PCAN_USBBUS1 --interface pcan
 ```
 
@@ -112,7 +126,7 @@ SocketCAN示例仅Linux；SLCAN跨平台，并将适配器设为500kbit/s。Wind
 
 ## 排障与限制
 
-无ACK先检查终端、500kbit/s、标准帧、DLC8、node以及拨动开关。bus-off检查物理总线后再恢复。超时不等于未执行；先读状态，不盲目重发定距动作。CAN定距/角度字段较JSON窄，SDK超范围会拒绝。CAN状态是精简反馈，不含完整JSON温度、倾角和配置。固件1.0.0以前缺少第三条电流状态帧，升级后再使用本SDK。
+无 ACK 时先检查终端、500 kbit/s、标准帧、DLC8、节点号和拨动开关。bus-off 时检查物理总线后再恢复。超时后先读状态，避免重复执行定距动作。CAN 定距和角度字段有独立的编码范围，SDK 会拒绝超范围的值。op8 提供轮速、ID42 驱动供电电压和电流等状态。支持 op14 的固件可另行查询可选 IMU 的加速度、角速度和温度。校准倾角和完整配置通过 JSON 读取。
 
 
 网络遥控、自动信道和有线关闭无线接口见 [Wi-Fi 控制说明](LYO_D42_WIFI.md)。

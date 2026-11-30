@@ -8,14 +8,14 @@
 
 ## 直接 JSON：推荐入门
 
-USB CDC 只需在 venv 安装 `pyserial`，无需底盘 SDK；`json` 属于 Python 标准库。先通过 [直接 JSON 上手](LYO_D42_HOST.md) 的最小程序发送 `{"T":808,"rid":1}` 并读取对应回复，再运行源码 `examples/python/usb_cdc/` 的呼吸灯、低速运动和反馈例程。只需改代码顶部 COM 口，不使用命令行参数。每条 JSON 以换行结束。
+在虚拟环境安装 `pyserial`。用 [最小状态查询](LYO_D42_HOST.md)发送 `{"T":808,"rid":1}`，确认回复的 `rid` 一致。再按 [USB CDC 例程指南](https://wiki.lygion.ai/reference/robots/lyo-d42/json-examples/)运行轮速反馈、灯光或低速动作。脚本顶部的端口名填写实际枚举的设备名。每条 JSON 以换行结束。
 
 ## 可选 SDK 安装与只读检查
 
-从[上位机页面](LYO_D42_HOST.md)下载源码/SDK，解压后进入项目目录：
+以下命令从完整源码或例程包根目录运行。若使用独立 Python SDK，从含 `pyproject.toml` 的目录安装 `.[serial]`，再运行 `python examples/control.py usb COM7`。将 `COM7` 换成实际端口。
 
 ```powershell
-python -m pip install "./sdk/python[all]"
+python -m pip install "./sdk/python[serial]"
 python -m serial.tools.list_ports
 python sdk/python/examples/control.py usb COM7
 # UART端口使用1Mbps并自动开启回复：
@@ -93,7 +93,7 @@ cargo run --manifest-path sdk/rust/Cargo.toml --example control -- uart COM8
 - 无端口：检查数据线、USB/UART口选择、设备管理器与USB转串口驱动。
 - 有日志但无回复：检查换行、rid、UART波特率和T604回复配置。
 - 超时后先查询T808；不要自动重发T805/T806，以免执行两次。
-- 电流raw为空：当前驱动固件可能不支持寄存器69–70；不能将空值当0A。
+- 电流原始值为空时，请检查 `current_valid`。停机后核对扭矩关闭是否已确认。输出开启时，驱动固件可能不支持电流寄存器 69–70。
 
 
 网络遥控、自动信道和有线关闭无线接口见 [Wi-Fi 控制说明](LYO_D42_WIFI.md)。

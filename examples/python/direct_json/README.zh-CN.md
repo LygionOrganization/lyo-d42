@@ -1,17 +1,19 @@
 # 直接 JSON 控制：不依赖 SDK
 
-[English](README.md)
+[English](README.md) · [Wiki 操作指南](https://wiki.lygion.ai/reference/robots/lyo-d42/json-examples/)
 
 这套例程无需安装 Lyo-D42 SDK。USB CDC 只需要 `pyserial`；`json`、`socket` 等属于 Python 标准库，不要安装名为 `json` 的第三方包。本地 WS 通信同样不需要安装第三方 WebSocket 库。
 
-## 创建 venv
+## 先读取轮组反馈
+
+以下命令从含 `examples/` 的目录运行。先将 `04_feedback.py` 的 `ADDRESS` 改为实际串口。连接成功后，脚本会显示有效轮速的积分结果，装有 IMU 时还会显示加速度和角速度。按 `Ctrl+C` 可结束读取。
 
 电脑 Windows：
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install pyserial
-.venv\Scripts\python.exe examples/python/direct_json/01_led_breathe.py
+.venv\Scripts\python.exe examples/python/direct_json/04_feedback.py
 ```
 
 Linux / SBC：

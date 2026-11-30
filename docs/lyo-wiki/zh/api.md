@@ -1,6 +1,6 @@
 # JSON 接口
 
-按需要控制的功能查找完整指令，复制示例后修改参数即可。本文适用于 **Lyo-D42 1.0.0**。
+本文适用于 **Lyo-D42 1.0.0**。初次连接先发送 `T808`，确认回复里的 `rid` 与请求一致。收到状态后，再从[完整指令表](json-reference.md)选择功能。
 
 ## 按功能找指令
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | 驾驶、停车、定距、转向、驻坡、射灯 | [底盘完整指令 T800–811](json-reference.md#chassis) |
 | ESP-NOW 聊天、发送 JSON、添加/删除 MAC、设置控制权限 | [ESP-NOW 完整指令](json-reference.md#espnow) · [使用流程](esp-now.md) |
-| 读取板载惯性传感器 | [IMU 指令 T740](json-reference.md#imu) |
+| 读取板载惯性传感器、校准回零 | [IMU 查询 T740](json-reference.md#imu) · [横滚与俯仰回零 T741](json-reference.md#t741) |
 | 修改 Wi-Fi、设置 USB/UART 消息输出 | [网络与输出指令](json-reference.md#network) |
 | 扫描设备、控制 Node、步进电机或编码器 | [总线设备指令](json-reference.md#bus) |
 | 控制外接舵机、OLED 或灯光模块 | [舵机指令](json-reference.md#servos) · [外接模块指令](json-reference.md#modules) |
@@ -173,9 +173,13 @@ HTTP 返回 `202` 只表示指令已接收；最终结果需要匹配 `rid` 后�
 {"T":740,"rid":31,"reliable":true}
 ```
 
-查看 T808 的 `wheels` 时，先确认每轮 `valid` 再使用 `mps`、`voltage`、`temperature_c`。`left_mps/right_mps` 是目标速度；实际轮速在 `wheels` 中。`current_raw` 只有 `current_valid:true` 才有效，不能直接作为安培值。
+查看 T808 的 `wheels` 时，先确认每轮 `valid`。`left_mps/right_mps` 是目标速度，`wheels` 里的 `mps` 是实际轮速。确认扭矩关闭后，`current_raw` 立即返回 0。输出开启时，`current_raw` 来自驱动器的可选电流反馈。`current_valid:true` 表示该值有效，单位为原始值。
 
-`tilt` 提供重力横滚/俯仰（度），没有航向。T740 提供原始 XYZ 加速度（g）、XYZ 角速度（°/s）和温度（°C），没有航向或积分姿态；未安装传感器会返回 `imu_not_present`。
+T740 返回原始 XYZ 加速度（g）、角速度（°/s）和温度（°C）。T740 与 T808 的 `tilt` 使用相同的水平基准，返回重力横滚和俯仰（度）。未安装传感器时，读取 T740 返回 `imu_not_present`。
+
+将底盘放在水平面上保持静止，在「板载惯性传感器」页按「校准回零」，或发送 `{"T":741,"save":true,"reliable":true}`。固件从新鲜样本获取参考，成功时返回 `roll_deg`、`pitch_deg` 和 `saved`。`save` 默认为 `true`。保存会替换 `boot.mission` 中的旧 T741，首次则添加。下次开机自动恢复。没有 T741 时使用出厂基准。
+
+同时提供 `roll_deg`（−180 至 180）和 `pitch_deg`（−90 至 90）可应用指定参考。传 `save:false` 只更改当前运行。将两个参考角设为 0 可恢复出厂基准。完整命令与验证见 [T741](json-reference.md#t741)。
 
 连续监看可直接读取 `GET /api/chassis` 或 `GET /api/imu`，无需占用指令槽，也不会续期运动心跳。
 

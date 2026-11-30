@@ -1,7 +1,7 @@
 """Host regression tests; requires MSVC Build Tools and installed ArduinoJson."""
-import os
 from pathlib import Path
 import subprocess
+from msvc import find_vcvars64
 
 root = Path(__file__).resolve().parents[1]
 out = root / '.pio' / 'usb_cdc_host_tests'
@@ -22,8 +22,7 @@ def function(signature):
     function('void usbCdcEvent(void*, esp_event_base_t base, int32_t id, void* arg)') + '\n' +
     function('void processUsbEvent(const UsbRxEvent& event, CommandLineBuffer<CMD_MAX_LEN>& line, bool& gap)'),
     encoding='utf-8')
-vs = Path(os.environ.get('ProgramFiles(x86)', 'C:/Program Files (x86)')) / 'Microsoft Visual Studio'
-vcvars = next(vs.glob('*/BuildTools/VC/Auxiliary/Build/vcvars64.bat'))
+vcvars = find_vcvars64()
 arduinojson = next((root / '.pio/libdeps').glob('*/ArduinoJson/src'))
 command = (
     f'call "{vcvars}" >nul\n'

@@ -26,7 +26,7 @@ Lyo-D42 是基于 ESP32-S3 的双步进差速移动底盘，提供网页驾驶�
 1. 核对供电极性与电机接线，首次调试时架空驱动轮。USB 供电不能驱动电机。
 2. 连接默认 Wi-Fi **Robot**，密码 **12345678**；已有网络配置以保存值为准。
 3. 浏览器打开 **http://192.168.4.1**，检查左轮 **ID42**、右轮 **ID41** 的反馈。
-4. 选择较低速度和加速度，按住摇杆、W/A/S/D 或方向键驾驶，松开停止；空格键强制停车。
+4. 选择较低速度和加速度，按住摇杆、W/A/S/D 或方向键驾驶，松开停止。F 键开关射灯，空格键急刹。松开空格后重新操作即可继续驾驶。
 5. 确认方向、停车与失联保护后，在地面使用。
 
 自动驻坡打开时，停车后保持位置；关闭时释放电机输出。关闭或离开控制页面会释放控制权。可选 OLED 在空闲时读取缓存电压并刷新，不占用实时控制循环。
@@ -52,7 +52,7 @@ Lyo-D42 是基于 ESP32-S3 的双步进差速移动底盘，提供网页驾驶�
 
 [简洁 Python 例程：USB CDC / WS](examples/python/README.zh-CN.md)
 
-[二次开发示例导航](examples/README.zh-CN.md)
+[仓库例程](examples/README.zh-CN.md) · [Wiki 操作指南](https://wiki.lygion.ai/reference/robots/lyo-d42/examples/)
 
 ```sh
 python -m pip install "./sdk/python[all]"

@@ -1,5 +1,7 @@
 # 3D 模型与 URDF 素材
 
+安装校核可下载完整 URDF 包，或选取下表中的单个网格。导入建模工具后，先核对网格单位、轮径和轮距。
+
 ![Lyo-D42 低多边形产品模型](assets/lyo-d42-model-preview.png)
 
 作者与署名：**Lygion**。模型及其派生素材采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)：允许分享、修改和商业使用，需保留署名、许可链接，并说明修改。完整许可和署名说明随压缩包提供。

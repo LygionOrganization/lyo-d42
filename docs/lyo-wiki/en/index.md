@@ -1,9 +1,8 @@
 # Lyo-D42 mobile chassis
 
-Start development with [direct JSON communication](host.md): USB CDC needs Python + pyserial, and WS examples need no chassis SDK. Chassis CAN and Web peripheral CAN both use CAN 2.0A standard frames.
+For a first test, connect your phone to the chassis access point. Raise the drive wheels, open the driving page, and check that both wheels move slowly and stop. [Quick start](quickstart.md)
 
-
-Firmware 1.0.0 runs on ESP32-S3 and controls two stepper drivers: left ID42 and right ID41. Wheel speed is capped at **0.50 m/s**. Host interfaces include native USB CDC, UART0, HTTP, WebSocket and classic CAN. Python and Rust SDKs are supplied with examples that read state by default.
+For your own program, connect a computer or onboard SBC over USB CDC or CAN. Read status before enabling motion. The [host examples](examples.md) cover both connections, plus WebSocket and peripheral control.
 
 | Goal | Guide |
 |---|---|
@@ -15,10 +14,12 @@ Firmware 1.0.0 runs on ESP32-S3 and controls two stepper drivers: left ID42 and 
 | Python / Rust applications | [Host SDKs and downloads](host.md) |
 | Wired host serial | [USB CDC / UART](usb-cdc.md) |
 | CAN adapter integration | [CAN tutorial](can.md) |
+| Raspberry Pi and a CAN 2+2 harness | [Raspberry Pi setup](pi-can.md) |
+| Standalone sensor and bus sketches | [Arduino examples](arduino-examples.md) |
 | Build or modify firmware | [Development](development.md) |
 | Diagnose faults | [Troubleshooting](faq.md) |
 
-Standard hardware does not require a TTL Node. OLED and IMU are optional. Release candidates are locally compiled and tested; actual braking distance, temperature, current readings and hill holding require hardware acceptance.
+Firmware 1.0.0 runs on ESP32-S3. It uses left wheel ID42 and right wheel ID41, with a **0.50 m/s** wheel speed limit. OLED and IMU are optional. Check braking distance, temperature, current, and hill holding on the intended hardware and load.
 
 
 [Wi-Fi diagnostics, wired radio shutdown and session protocol](wifi.md).

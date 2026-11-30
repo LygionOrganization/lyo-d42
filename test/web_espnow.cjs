@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
  try {
   const page=await browser.newPage(),errors=[],commands=[];let last={},failMac=null,failDelete=false;
   const state={T:420,ok:true,mac:'00:11:22:33:44:55',channel:1,mode:1,enable:false,allow_all:false,led:false,buzzer:false,peers:['AA:BB:CC:DD:EE:FF'],macs:[],latest:9,oldest:9,dropped:0,events:[{seq:9,mac:'old',text:'previous page message'}]};

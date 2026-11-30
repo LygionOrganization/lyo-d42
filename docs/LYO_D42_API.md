@@ -66,11 +66,17 @@ T802–804可带`soft_stop`布尔值：物理加速度指令默认true；目标�
 - `ready`只表示上次初始化结果。`state`可能为disabled、idle、velocity、decelerating、position、completed、hill_hold、stopped、watchdog或错误状态。
 - 每轮包含`id,valid`，有效时含`mps,voltage,temperature_c,status,current_valid`；电流有效时提供`current_raw`。
 - 普通反馈运动时约100ms、停用时500ms采样，超过1000ms无效；故障位或必需反馈失败停用。
-- 电流通过库寄存器69–70读取，约500ms一次。当前资料未确认安培换算，不得标成校准后的A值；不支持/失败时current_valid=false，该可选读取不影响运动。
-- `tilt`为 valid/roll/pitch，单位为度；与网页使用同一 Z 正方向 +90°、再绕旋转后 X 轴 180° 的安装修正，仅计算重力倾角。T740 保留原始 XYZ 加速度及 XYZ 角速度，不包含航向、四元数或积分姿态。
+- 扭矩开关寄存器 40 确认关闭后，该轮立即返回 `current_raw:0` 和 `current_valid:true`。回读失败时该轮电流无效。输出开启时，固件约每 500 ms 读取驱动库的可选寄存器 69–70。不支持或读取失败时 `current_valid:false`，该可选读取不影响运动。原始值未校准为安培。
+- T740、T808 和网页共用 `tilt.valid/roll/pitch`，角度单位为度。固件先应用安装修正，再应用 T741 保存的水平参考。T740 保留原始 XYZ 加速度及 XYZ 角速度。参见 [IMU 指令](lyo-wiki/zh/json-reference.md#imu)。
 - OLED电池电压使用缓存值，失效显示`-- V`。底盘停用且控制通信安静至少1秒时后台刷新，首次空闲可刷新，随后最多每60秒一次；忙碌持续顺延，不额外查询驱动总线。
 
 JSON结果用rid匹配。HTTP用`GET /api/result`（只保存最新带rid结果）或WS；USB默认输出结果。UART0需先开启回复：`{"T":604,"echo":0,"uart":1,"usb":1}`，再发带rid查询。
+
+## 横滚与俯仰回零 T741
+
+底盘水平静止时，通过 JSON 接口发送 `{"T":741,"save":true,"reliable":true}`。省略 `save` 时默认写入 `boot.mission`。设为 `false` 时只应用到本次运行。若手动指定参考角，必须同时提供 `roll_deg`（−180 至 180）和 `pitch_deg`（−90 至 90），单位为度。
+
+成功回复返回 `ok:true`、参考角 `roll_deg`、`pitch_deg` 和 `saved`。再发 T740，确认 `tilt.valid` 为真，`tilt.roll`、`tilt.pitch` 接近 0°。把参考角同时设为 0 并保存可恢复出厂参考。[T741 示例和返回字段](lyo-wiki/zh/json-reference.md#t741)
 
 ## CAN 指令集
 
@@ -99,6 +105,7 @@ byte1 = op | (reliable ? 0x80 : 0)
 |11|811|byte2 bool hold，其余0|
 |12|809|u16 timeout_ms，其余0；新超时配置，支持100..60000ms|
 |13|400|bytes2..7 = 0; mode=0, runtime=true|
+|14|740|全0；读取可选 IMU|
 
 op2..6：flags bit7=1时acceleration单位0.01m/s²（1..254，即0.01..2.54），bit0为soft_stop，bit1..6必须0。flags=0兼容旧寄存器acc。所有多字节字段均小端。CAN定距范围−32.768..32.767m，转角−327.68..327.67°；超过编码范围用分次任务或JSON接口。op9的timeout最高2550ms，3秒超时请用op12；固件1.0.0不改变旧op9字节布局。
 
@@ -114,7 +121,15 @@ op8还返回三条DLC8状态帧，byte0 为 seq，byte1 为 op8：
 |`0x280 + node`|i16 ID42 mm/s, i16 ID41 mm/s, ID42 status, ID41 status|
 |`0x380 + node`|i16 ID42 current_raw, i16 ID41 current_raw, ID42 current_valid, ID41 current_valid|
 
-只接受正确node和seq的帧，帧顺序不固定。当前CAN反馈没有完整JSON的温度、姿态、配置、state字符串。SDK需要1.0.0的第三条状态帧，旧固件会报不完整超时。收到不匹配/错误帧应忽略，不得将其当作本次结果。
+op14 返回 ACK 和三个 DLC8 分片。byte0 为 seq，byte1 为 op14。ACK 成功表示查询完成，是否有新鲜 IMU 数据看 flags。
+
+| ID | bytes2..7 |
+|---|---|
+|`0x180 + node`|u8 flags（bit0 检测到传感器，bit1 样本有效），u16 样本年龄（ms，`0xFFFF` 表示未知），i16 温度×256（°C），u8 I²C 地址（0 表示未知）|
+|`0x280 + node`|i16 三轴加速度 X/Y/Z（g×4096）|
+|`0x380 + node`|i16 三轴角速度 X/Y/Z（°/s×64）|
+
+样本无效时忽略温度、加速度和角速度，固件将这些字段置零。不带 op14 的旧固件不会应答此查询。op8 的电压来自 ID42 驱动供电，读数有效性看 ID42 valid。CAN 响应按 node、seq、op 匹配，分片可乱序。完整配置和校准后的倾角继续通过 JSON 查询。
 
 例：node1、seq42、v=0.1m/s、w=0、a=0.2m/s²、柔性停止与可靠槽开启：ID `601`，数据 `2A 84 64 00 00 00 14 81`。设置3000ms超时：ID `601`，数据 `2B 8C B8 0B 00 00 00 00`（先停用）。
 

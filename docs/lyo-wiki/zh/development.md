@@ -16,6 +16,30 @@ pio run --target upload --upload-port COM7
 
 上传前记录网络与底盘设置。升级后检查 `/api/info` 产品名与版本，先做只读反馈，再架空测试低速、T800、超时和驻坡。
 
+## 恢复产品固件 {#restore-firmware}
+
+1. 在能访问原固件时先导出启动配置并备份任务。下载并完整解压 [Windows 下载工具](assets/Lyo-D42-1.0.0-download-tool-windows.zip)。解压后应出现 `Start_Download_Tool.bat` 和 `bin/`。
+2. 断开动力供电，通过 Type-C UART 接控制板。关闭占用串口的软件，运行 `Start_Download_Tool.bat`。工具应显示校验结果，随后选择系统识别的 COM 端口。
+3. 使用默认更新模式，等待工具报告烧录成功。相同分区布局下可保留 `boot.mission` 和用户任务。工具的恢复出厂设置会擦除整个 Flash，只在确实要清空数据时选择。
+4. 重启底盘，确认 `/api/info` 显示正确的产品名和版本。先查询状态，再架空测试启停。若工具无法连接，按住 BOOT，按一下 RESET，再松开 BOOT，并重新选择系统枚举的端口。
+
+### 校验 Windows 下载工具与固件包 {#verify-firmware}
+
+Windows 下载工具解压即用。保持 `.exe`、`_internal/` 和 `bin/` 的目录结构。默认串口速率为 115200，连接稳定时可在工具内选择 460800 或 921600。以下命令在下载工具目录执行，只校验本地文件并生成 `verify.json`：
+
+```powershell
+.\Lyo-D42-Download-Tool.exe --verify --report verify.json
+```
+
+也可运行包内 `Verify_Package.ps1`。SHA256 用于校验文件完整性。手工烧录时核对固件包的偏移清单。发布版使用下列地址：
+
+| 镜像 | 地址 |
+| --- | --- |
+| `bootloader.bin` | `0x0` |
+| `partitions.bin` | `0x8000` |
+| `boot_app0.bin` | `0xE000` |
+| `firmware.bin` | `0x10000` |
+
 ## 源码地图
 
 | 文件 | 修改内容 |
@@ -31,7 +55,9 @@ pio run --target upload --upload-port COM7
 
 电机总线使用 BusGuard 串行访问，状态使用独立互斥锁；保持先总线后状态的锁顺序。运动看门狗独立运行，不要用长时间脚本占用总线。驻坡使用位置模式保持当前反馈位置，target current=60；原始调试进入 debug 状态，避免后台控制与手动指令互相覆盖。
 
-## 验证与标定
+## 验证与标定 {#validation-scope}
+
+1.0.0 已记录 0.50 m/s 实车运行。负载能力、坡面驻坡、温升、停车距离和地面里程精度需按使用场景分别验收。固件构建、主机回归和下载包校验覆盖软件与文件检查。现场部署仍要验收实际硬件。
 
 Windows 主机回归需要 Visual Studio C++ Build Tools 和已安装的 PlatformIO 依赖：
 

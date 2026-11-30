@@ -1,6 +1,6 @@
 # JSON Interface
 
-Find a function, copy its complete command, and adjust the values for your device. This guide targets **Lyo-D42 1.0.0**.
+This guide covers **Lyo-D42 1.0.0**. Send `T808` first and match the response by `rid`. When status works, choose a function from the [command reference](json-reference.md) and replace its example values with your own.
 
 ## Find a command by function
 
@@ -8,7 +8,7 @@ Find a function, copy its complete command, and adjust the values for your devic
 | --- | --- |
 | Drive, stop, move a distance, turn, hold or control the spotlight | [Chassis commands T800–811](json-reference.md#chassis) |
 | ESP-NOW chat, JSON sending, MAC addition/deletion and permissions | [ESP-NOW commands](json-reference.md#espnow) · [Workflow](esp-now.md) |
-| Read the onboard IMU | [T740](json-reference.md#imu) |
+| Read or level the onboard IMU | [Read IMU with T740](json-reference.md#imu) · [Zero roll and pitch with T741](json-reference.md#t741) |
 | Configure Wi-Fi or USB/UART message outputs | [Network and outputs](json-reference.md#network) |
 | Scan the bus, use Node, stepper or encoder devices | [Bus device commands](json-reference.md#bus) |
 | Use external servos, OLED or lights | [Servos](json-reference.md#servos) · [External modules](json-reference.md#modules) |
@@ -173,9 +173,13 @@ Read the six-axis sensor:
 {"T":740,"rid":31,"reliable":true}
 ```
 
-Check each wheel's valid flag before using mps, voltage or temperature_c. Top-level left_mps/right_mps are targets; measured speeds are in wheels. current_raw requires current_valid:true and is not calibrated amperes.
+Check each wheel's `valid` flag before using `mps`, `voltage`, or `temperature_c`. Top-level `left_mps` and `right_mps` are targets. Measured wheel speeds are in `wheels`. `current_raw` returns zero once torque-off is confirmed. With torque enabled, the value comes from the optional driver register. Check `current_valid:true` before using the raw value.
 
-tilt provides gravity-based roll/pitch in degrees without heading. T740 returns raw XYZ acceleration (g), XYZ angular velocity (°/s) and temperature (°C), without heading or integrated orientation. An absent sensor returns imu_not_present.
+T740 returns raw XYZ acceleration (g), XYZ angular velocity (°/s), and temperature (°C). The `tilt` object in T740 and T808 returns gravity-based roll and pitch in degrees using the same level reference. T740 returns `imu_not_present` when the sensor is absent.
+
+Place the chassis on a level surface and keep it still. Select **Calibrate level** on the **Onboard IMU** page or send `{"T":741,"save":true,"reliable":true}`. The firmware captures a fresh sample and returns `roll_deg`, `pitch_deg`, and `saved` on success. `save` defaults to `true`. Saving adds or replaces T741 in `boot.mission` for the next startup. A device without a saved T741 uses its factory reference.
+
+Supply both `roll_deg` (−180 to 180) and `pitch_deg` (−90 to 90) to apply an explicit reference. With `save:false`, the reference lasts until reboot. Set both angles to 0 to restore the factory reference. See [T741](json-reference.md#t741) for commands and verification.
 
 For continuous monitoring, use GET /api/chassis or GET /api/imu directly. These endpoints avoid command slots and do not renew motion heartbeat.
 

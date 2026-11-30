@@ -21,6 +21,7 @@ class LyoD42 {
   void tick();
   uint32_t webOwner_=0;
   bool torque_[2]={false,false};
+  void setTorqueState(int wheel,bool enabled);
   void stop(const char* reason,bool disable=true);
   bool setMode(uint8_t mode);
   bool prepareMotors();

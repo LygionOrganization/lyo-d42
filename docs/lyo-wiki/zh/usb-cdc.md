@@ -1,6 +1,6 @@
 # 用 USB 读状态和试车
 
-有一台电脑、一根支持数据传输的 USB 线和已供电的底盘就可以开始。可以先把[只读查询提示词](ai.md)交给 AI，也可以按下面四步自己操作。
+准备电脑、USB 数据线和配套电池。先用底盘的 Type-C USB 口读取状态，再决定是否运行低速动作。要直接发送 JSON，见 [USB CDC 和 WebSocket 例程](json-examples.md)。
 
 ## 1. 找到通信端口
 
@@ -28,7 +28,7 @@ python3 -m venv .venv
 
 ## 3. 先读状态
 
-下面以 Windows 的 COM5 为例，把它换成自己的端口。
+留在上一步安装 SDK 的目录，确认这里能同时看到 `pyproject.toml` 和 `examples/control.py`。下面以 Windows 的 COM5 为例，把它换成自己的端口。
 
 ```powershell
 .\.venv\Scripts\python.exe examples/control.py usb COM5
@@ -42,17 +42,40 @@ Linux 示例为 `.venv/bin/python examples/control.py usb /dev/ttyACM0`。看到
 .\.venv\Scripts\python.exe examples/control.py usb COM5 --drive
 ```
 
-Linux 在同一条状态命令末尾加 `--drive`。此选项明确允许例程发运动目标，底盘会自动使能。例程调用的核心如下，可在你自己的程序中使用：
+Linux 在同一条状态命令末尾加 `--drive`。此选项明确允许例程发运动目标，底盘会自动使能。程序使用 `drive_for(0.03, 0, 0.2, 1)`，四个参数依次为线速度 **0.03 m/s**、角速度 **0 rad/s**、加速度 **0.2 m/s²** 和时长 **1 s**。SDK 在限时内更新速度目标，并在退出运动段时尝试发送 T800。停稳后重新运行只读命令，核对两轮有效且轮速回到零附近。拔线后由底盘有线运动看门狗停用，默认 3 秒。只读查询不会延长这个时限。自行编写程序先看 [SDK 安装和状态查询](python-libraries.md#sdk-usage)。
+
+**没有端口**先换支持数据传输的线并核对原生口。**端口占用**先关闭串口监视器和其他控制程序。Linux 出现权限错误时检查串口设备所属用户组。**打开成功但查询超时**重新对比插拔列表，核对底盘供电及实际连接的接口。
+
+## 直接用 pyserial 读 USB JSON {#raw-usb-query}
+
+创建自己的目录 `lyo-d42-demo/`，在里面打开终端。Windows 运行 `py -m venv .venv` 和 `.\.venv\Scripts\python.exe -m pip install pyserial`。Linux 运行 `python3 -m venv .venv` 和 `.venv/bin/python -m pip install pyserial`。已经安装 SDK 的 `[serial]` 依赖时，可复用同一虚拟环境。
+
+将下面代码保存为 `lyo-d42-demo/read_usb_json.py`，把 `COM7` 改成实际的 USB CDC 端口。`time` 和 `json` 可直接导入。
 
 ```python
-from lyo_d42 import Client, SerialTransport
+import json
+import time
+import serial
 
-with Client(SerialTransport("COM5", 115200)) as robot:
-    state = robot.status()
-    if state.get("ready") and len(state["wheels"]) == 2 and all(w["valid"] for w in state["wheels"]):
-        robot.drive_for(0.03, 0, 0.2, 1)
+with serial.Serial("COM7", 115200, timeout=0.1, write_timeout=0.5) as port:
+    port.write(b'{"T":808,"rid":42,"reliable":true}\n')
+    deadline = time.monotonic() + 2
+    buffer = bytearray()
+    while time.monotonic() < deadline:
+        buffer.extend(port.read(1))
+        if len(buffer) > 8192:
+            raise RuntimeError("Reply too large")
+        if buffer.endswith(b"\n"):
+            try:
+                reply = json.loads(buffer)
+            except (ValueError, UnicodeError):
+                reply = None
+            buffer.clear()
+            if isinstance(reply, dict) and reply.get("rid") == 42:
+                print(reply)
+                break
+    else:
+        raise TimeoutError("No matching reply")
 ```
 
-这段代码运行即允许动作。四个参数依次为线速度 **0.03 m/s**、角速度 **0 rad/s**、加速度 **0.2 m/s²** 和时长 **1 s**。SDK 在限时内更新速度目标，并在正常结束、异常或 Ctrl+C 时通过 `finally` 尝试发送 T800 强制停车；上下文退出会关闭端口。停稳后重新运行只读命令，核对两轮有效且轮速回到零附近。拔线后主机无法送达停车指令，底盘由有线运动看门狗停用，默认 3 秒；只读查询不会延长这个时限。
-
-**没有端口**先换支持数据传输的线并核对原生口。**端口占用**先关闭串口监视器和其他控制程序；Linux 出现权限错误时检查串口设备所属用户组。**打开成功但查询超时**重新对比插拔列表，核对底盘供电和固件版本。需要直接发送换行 JSON 时，见[接口参考](api.md)。
+在 `lyo-d42-demo/` 运行 `.\.venv\Scripts\python.exe read_usb_json.py`（Windows）或 `.venv/bin/python read_usb_json.py`（Linux）。应看到 `rid` 为 `42` 的回复。串口可能混有日志和其他回复，代码会跳过这些数据。发送其他命令时见 [JSON 接口](api.md)。

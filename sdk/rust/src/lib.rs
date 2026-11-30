@@ -269,12 +269,16 @@ pub fn can_encode(c: &Value, node: u8) -> Result<CanFrame> {
         return Err("CAN node must be 1..127".into());
     }
     let t = c["T"].as_u64().ok_or("missing T")?;
-    let mut op = if t==400 {13} else {t.checked_sub(800).ok_or("unsupported CAN command")? as u32};
+    let mut op = match t {
+        400 => 13,
+        740 => 14,
+        _ => t.checked_sub(800).ok_or("unsupported CAN command")? as u32,
+    };
     let mut d = vec![0u8; 8];
     d[0] = c["rid"].as_u64().unwrap_or(0) as u8;
     match t {
         400 if c["mode"]==0 && c["runtime"]==true => {}
-        800 | 808 | 810 => {}
+        740 | 800 | 808 | 810 => {}
         801 | 811 => {
             d[2] = c[if t == 801 { "enable" } else { "hold" }]
                 .as_bool()
@@ -341,6 +345,7 @@ impl<B: CanBus> Transport for CanTransport<B> {
         self.bus.send(&frame)?;
         let seq = c["rid"].as_u64().unwrap_or(0) as u8;
         let end = Instant::now() + timeout;
+        let has_parts = matches!(c["T"].as_u64(), Some(740 | 808));
         let mut ack = false;
         let mut parts: [Option<Vec<u8>>; 3] = [None, None, None];
         while Instant::now() < end {
@@ -358,14 +363,14 @@ impl<B: CanBus> Transport for CanTransport<B> {
                     return Err("CAN command rejected".into());
                 }
                 ack = true;
-            } else if c["T"] == 808 && f.data.len() == 8 {
+            } else if has_parts && f.data.len() == 8 {
                 for (i, part) in parts.iter_mut().enumerate() {
                     if f.id == ((0x180 + i as u32 * 0x100) | self.node as u32) {
                         *part = Some(f.data.clone());
                     }
                 }
             }
-            if ack && c["T"] != 808 {
+            if ack && !has_parts {
                 return Ok(json!({"T":c["T"],"ok":true}));
             }
             if ack && parts.iter().all(Option::is_some) {
@@ -374,6 +379,21 @@ impl<B: CanBus> Transport for CanTransport<B> {
                     parts[1].as_ref().unwrap(),
                     parts[2].as_ref().unwrap(),
                 );
+                if c["T"] == 740 {
+                    let age = u16::from_le_bytes([a[3], a[4]]);
+                    let valid = (a[2] & 2) != 0;
+                    let vector = |frame: &[u8], scale: f64| {
+                        [2, 4, 6].map(|i| i16::from_le_bytes([frame[i], frame[i + 1]]) as f64 / scale)
+                    };
+                    return Ok(json!({
+                        "T": 740, "ok": true, "present": (a[2] & 1) != 0, "valid": valid,
+                        "sample_age_ms": (age != u16::MAX).then_some(age),
+                        "address": (a[7] != 0).then_some(a[7]),
+                        "temperature_c": valid.then(|| i16::from_le_bytes([a[5], a[6]]) as f64 / 256.),
+                        "accel_g": valid.then(|| vector(b, 4096.)),
+                        "gyro_dps": valid.then(|| vector(d, 64.)),
+                    }));
+                }
                 let wheels:Vec<_>=(0..2).map(|i|json!({"id":([42,41][i]),"valid":a[4+i]!=0,"mps":i16::from_le_bytes([b[2+2*i],b[3+2*i]]) as f64/1000.,"status":b[6+i],"current_raw":i16::from_le_bytes([d[2+2*i],d[3+2*i]]),"current_valid":d[6+i]!=0,"voltage":if i==0{Some(a[6] as f64/10.)}else{None}})).collect();
                 return Ok(
                     json!({"T":808,"ok":true,"ready":a[2]!=0,"enabled":a[3]!=0,"led":a[7] as f64/100.,"wheels":wheels}),
@@ -533,6 +553,10 @@ impl<T: Transport> Client<T> {
     }
     pub fn status(&mut self) -> Result<Value> {
         self.request(json!({"T":808}))
+    }
+    /// Read the optional IMU. On CAN, `valid` reports sample availability.
+    pub fn imu(&mut self) -> Result<Value> {
+        self.request(json!({"T":740}))
     }
     pub fn heartbeat(&mut self) -> Result<Value> {
         self.request(json!({"T":810}))
@@ -707,6 +731,28 @@ mod tests {
         .unwrap();
         assert_eq!(&f.data[2..6], &[156, 255, 100, 0]);
         assert!(can_encode(&json!({"T":809,"timeout_ms":3000,"max_speed":0.3}), 1).is_err());
+    }
+    #[test]
+    fn can_imu_out_of_order() {
+        let request = json!({"T":740,"rid":42});
+        let frame = can_encode(&request, 127).unwrap();
+        assert_eq!(frame.id, 0x67f);
+        assert_eq!(frame.data, vec![42, 0x8e, 0, 0, 0, 0, 0, 0]);
+        let frames = [
+            (0x3ff, vec![42, 14, 0x20, 0xff, 0, 0, 0x80, 0]),
+            (0x5ff, vec![42, 14, 0]),
+            (0x1ff, vec![42, 14, 3, 7, 0, 0x80, 0xfd, 107]),
+            (0x2ff, vec![42, 14, 0, 0xfc, 0, 0, 0, 0x10]),
+        ];
+        let mut transport = CanTransport::new(
+            Bus(frames.into_iter().map(|(id, data)| CanFrame { id, data }).collect()), 127,
+        ).unwrap();
+        let imu = transport.exchange(&request, Duration::from_secs(1)).unwrap();
+        assert_eq!(imu["accel_g"], json!([-0.25, 0., 1.]));
+        assert_eq!(imu["gyro_dps"], json!([-3.5, 0., 2.]));
+        assert_eq!(imu["temperature_c"], -2.5);
+        assert_eq!(imu["sample_age_ms"], 7);
+        assert_eq!(imu["valid"], true);
     }
     #[test]
     fn helper_stops_after_transport_error() {

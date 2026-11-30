@@ -125,7 +125,8 @@ rows = '''0|停止任务循环|Stop mission loop
 726|步进驱动输出开关|Stepper output enable
 730|编码器位置基准|Encoder position reference
 732|编码器位置与速度|Encoder position and speed
-740|读取板载惯性传感器|Read onboard IMU'''
+740|读取板载惯性传感器|Read onboard IMU
+741|横滚与俯仰校准回零|Calibrate roll and pitch to level'''
 extra = [
  {'T':700,'first':0,'last':20}, {'T':710,'id':1,'new_id':2},
  {'T':711,'id':1,'ch':1,'pwm':0}, {'T':712,'id':1,'ch':0,'r':1,'g':0,'b':0},
@@ -133,7 +134,7 @@ extra = [
  {'T':722,'id':1,'pos':0}, {'T':723,'id':1},
  {'T':724,'id':1,'pos':3200,'speed':100,'acc':10,'current':150},
  {'T':725,'id':1,'speed':0,'acc':10,'current':150}, {'T':726,'id':1,'enable':0},
- {'T':730,'id':1,'pos':0}, {'T':732,'id':1}, {'T':740}]
+ {'T':730,'id':1,'pos':0}, {'T':732,'id':1}, {'T':740}, {'T':741,'save':True}]
 samples.update({s['T']:s for s in extra})
 # Keep examples at a modest nonzero speed; zero has model-specific semantics.
 for n in (11,21,31,109,112,115):
@@ -184,7 +185,7 @@ catalog=[]
 for row in rows.splitlines():
     n,zh,en=row.split('|'); n=int(n)
     if n==9999 or n not in reviewed: continue
-    group = ('任务脚本','Missions') if 300<=n<=310 else ('总线设备','Bus devices') if 700<=n<740 else ('板载惯性传感器','Onboard IMU') if n==740 else ('舵机','Servos') if 10<=n<=37 or 100<=n<=119 else ('机械臂预设','Arm presets') if 130<=n<=147 else ('外接模块','External modules') if 200<=n<=212 else ('通信与系统','Communication and system')
+    group = ('任务脚本','Missions') if 300<=n<=310 else ('总线设备','Bus devices') if 700<=n<740 else ('板载惯性传感器','Onboard IMU') if n in (740,741) else ('舵机','Servos') if 10<=n<=37 or 100<=n<=119 else ('机械臂预设','Arm presets') if 130<=n<=147 else ('外接模块','External modules') if 200<=n<=212 else ('通信与系统','Communication and system')
     note=notes.get(n,('按示例字段设置参数；执行前确认目标设备和供电。','Set fields as shown; verify target hardware and power before execution.'))
     if 130<=n<=147: note=('仅用于匹配固件几何参数、舵机 ID 和零位的机械臂；不是任意机械臂通用接口。数组顺序为四个关节/坐标分量。','Only for arms matching firmware geometry, servo IDs and zeros; not a universal arm API. Arrays contain four ordered joints/coordinates.')
     if n==17: note=('速度与加速度固定为0，0的含义按舵机型号；需要限速时用T=16。','Speed and acceleration are fixed at0; zero semantics depend on the servo. Use T=16 for explicit speed limits.')

@@ -210,6 +210,7 @@ bool restoreBootSettings() {
     bool ok=false;
     if(t==400){ok=applyWifiSettings(in,out,false);wifiApplied=ok;}
     else if(t==809){chassis.handle(in,out,millis());ok=out["ok"]==true;}
+    else if(t==IMU_LEVEL){busDevices.handle(in,out,true);ok=out["ok"]==true;}
     else if(t==604)ok=applyMessageOutputs(in,out,false);
     else if(t==410){wireless.espnowInit(in["longrange"]|false);ok=true;}
     else ok=wireless.command(in,out);
@@ -278,7 +279,11 @@ void handleWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
       char cmdBuffer[CMD_MAX_LEN] = {};
       memcpy(cmdBuffer, data, len);
       JsonDocument cmd;if(deserializeJson(cmd,cmdBuffer))return;
-      if(cmd["control"]=="ping") {client->text("{\"control\":\"pong\"}");return;}
+      if(cmd["control"]=="ping") {
+        JsonDocument pong;pong["control"]="pong";pong["now"]=millis();
+        if(cmd["nonce"].is<uint32_t>())pong["nonce"]=cmd["nonce"];
+        String text;serializeJson(pong,text);client->text(text);return;
+      }
       if(cmd["control"]=="release") {
         if(cmd["session"]==WebControl::epoch.load())webOwner.release(client->id());return;
       }
@@ -525,6 +530,7 @@ void setup() {
   busDevices.begin(Serial1);
   chassis.begin();
   chassis.setSettingsPersistence(saveBootDocument);
+  busDevices.setSettingsPersistence(saveBootDocument);
 
 #ifdef USE_UI_CTRL
   screenCtrl.init();
@@ -958,6 +964,7 @@ void jsonCmdReceiveHandler(const JsonDocument& jsonCmdInput) {
   JsonDocument deviceResult;
   if (busDevices.handle(jsonCmdInput, deviceResult)) {
     publishResult(deviceResult);
+    lyo_d42CanResult(jsonCmdInput, deviceResult);
     return;
   }
   JsonDocument jsonFeedback;

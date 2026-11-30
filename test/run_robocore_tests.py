@@ -1,13 +1,12 @@
 """Compile the production bus/IMU modules against deterministic host fakes."""
-import os
 from pathlib import Path
 import subprocess
+from msvc import find_vcvars64
 
 root = Path(__file__).resolve().parents[1]
 out = root / '.pio/robocore_host_tests'
 out.mkdir(parents=True, exist_ok=True)
-vs = Path(os.environ.get('ProgramFiles(x86)', 'C:/Program Files (x86)')) / 'Microsoft Visual Studio'
-vcvars = next(vs.glob('*/BuildTools/VC/Auxiliary/Build/vcvars64.bat'))
+vcvars = find_vcvars64()
 includes = [root / p for p in ('test/host_stubs', 'src', 'include', 'lib/RoboCoreSupport/src')]
 includes.append(next((root / '.pio/libdeps').glob('*/ArduinoJson/src')))
 command = f'call "{vcvars}" >nul\ncl /nologo /std:c++17 /EHsc /W4 '

@@ -1,6 +1,6 @@
 # Development and release workflow
 
-Download [source](host.md), read AGENTS.md, and open platformio.ini in PlatformIO. The fixed environment is esp32-s3-devkitc-1-n8r8 with8MB flash and OPI PSRAM. Dependencies and platform are pinned in platformio.ini.
+Download the [source](host.md) and open the directory containing `platformio.ini` in PlatformIO. The pinned build target is `esp32-s3-devkitc-1-n8r8` with 8 MB flash and OPI PSRAM. Read `AGENTS.md` before changing chassis code.
 
 ```sh
 python tools/embed_web.py
@@ -11,7 +11,31 @@ python test/run_chassis_tests.py --screen
 python test/run_robocore_tests.py
 ```
 
-Host C++ tests use Windows Visual Studio Build Tools. Web tests use Playwright and tools/preview_web.py; CHROME_PATH may point to installed Chrome. Python SDK tests use PYTHONPATH=sdk/python and unittest discovery; Rust uses cargo test --all-targets --manifest-path sdk/rust/Cargo.toml.
+The build produces `.pio/build/esp32-s3-devkitc-1-n8r8/firmware.bin`. Host C++ tests require Windows Visual Studio Build Tools. Web tests use Playwright and `tools/preview_web.py`. Run Python SDK tests with unittest discovery and Rust tests with `cargo test --all-targets --manifest-path sdk/rust/Cargo.toml`.
+
+## Restore the production firmware {#restore-firmware}
+
+1. If the current firmware is accessible, export startup settings and back up missions. Fully extract the [Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip).
+2. Disconnect drive power and connect the controller's Type-C UART port. Close serial monitors and run `Start_Download_Tool.bat`. After package verification, select the detected COM port.
+3. Use normal update mode and wait for the success message. With the same partition layout, normal updates preserve `boot.mission` and user missions. Select factory reset only when you intend to erase all flash data.
+4. Restart the chassis and check `/api/info` for the product and version. Read status, then test starting and stopping with the wheels raised. If the tool cannot connect, hold BOOT, tap RESET, release BOOT, and select the newly detected port.
+
+### Verify the Windows downloader and firmware files {#verify-firmware}
+
+The downloader is portable. Keep the `.exe`, `_internal/`, and `bin/` directories together. It defaults to 115200 baud. If your connection is stable, you can choose 460800 or 921600. The following command checks local files and writes `verify.json` from the extracted downloader directory:
+
+```powershell
+.\Lyo-D42-Download-Tool.exe --verify --report verify.json
+```
+
+You can also run `Verify_Package.ps1` from the extracted directory. SHA256 checks file integrity. For manual flashing, check the offset manifest in the firmware package. The released firmware uses these addresses:
+
+| Image | Address |
+| --- | --- |
+| `bootloader.bin` | `0x0` |
+| `partitions.bin` | `0x8000` |
+| `boot_app0.bin` | `0xE000` |
+| `firmware.bin` | `0x10000` |
 
 |Location|Responsibility|
 |---|---|
@@ -27,6 +51,10 @@ Preserve0.50m/s throughout UI, firmware and SDK. Queries must not renew motion. 
 After tests, python tools/package_release.py creates five ZIPs and a SHA256 manifest under .pio/releases/1.0.0. tools/sync_lyo_wiki.py --wiki <checkout> copies reviewed docs/downloads locally; it does not deploy. See docs/RELEASING.md and docs/RELEASE_VALIDATION.md. Hardware flashing, registry publication and remote release are separate steps.
 
 Application firmware.bin belongs at0x10000, not0x0. Record saved settings before recovery. After flashing, query state then test low-speed motion with wheels raised. Host mocks cannot certify current, torque, thermal behavior, braking distance or hill holding.
+
+## Release validation scope {#validation-scope}
+
+The 1.0.0 release records hardware operation at 0.50 m/s. Check load capacity, hill holding, thermal behavior, stopping distance, and floor odometry in your intended application. The host regression tests, firmware build, and archive checks cover software behavior and file integrity.
 
 
 For the final release, run tools/package_download_tool.py before tools/package_release.py to prepare the portable Windows runtime and five archives. See docs/RELEASING.md for the isolated build environment. Application settings are stored in boot.mission.

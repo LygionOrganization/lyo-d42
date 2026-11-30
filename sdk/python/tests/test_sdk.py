@@ -3,6 +3,7 @@ import sys
 import threading
 import types
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from lyo_d42 import Client, CanTransport, HttpTransport, SerialTransport, WebSocketTransport, can_encode, encode_json
 
@@ -168,6 +169,43 @@ class Tests(unittest.TestCase):
                 del sys.modules["can"]
             else:
                 sys.modules["can"] = previous
+
+    def test_can_imu_and_missing_sample(self):
+        self.assertEqual(can_encode({"T": 740, "rid": 42}, 127),
+                         (0x67f, bytes([42, 0x8e, 0, 0, 0, 0, 0, 0])))
+
+        class Bus:
+            def __init__(self, metadata):
+                self.metadata = metadata
+
+            def send(self, message, timeout):
+                def frame(identifier, data):
+                    return types.SimpleNamespace(arbitration_id=identifier, data=bytes(data), is_extended_id=False,
+                                                 is_remote_frame=False, is_error_frame=False)
+                seq = message.data[0]
+                self.frames = [frame(0x1ff, [seq, 8, 1, 1, 1, 1, 200, 0]),
+                               frame(0x3ff, [seq, 14, 0x20, 0xff, 0, 0, 0x80, 0]),
+                               frame(0x5ff, [seq, 14, 0]),
+                               frame(0x1ff, [seq, 14, *self.metadata]),
+                               frame(0x2ff, [seq, 14, 0, 0xfc, 0, 0, 0, 0x10])]
+
+            def recv(self, timeout):
+                return self.frames.pop(0) if self.frames else None
+
+        with patch.dict(sys.modules, {"can": types.SimpleNamespace(Message=lambda **kw: types.SimpleNamespace(**kw))}):
+            result = Client(CanTransport(Bus([3, 7, 0, 0x80, 0xfd, 107]), 127)).imu()
+            self.assertEqual(result["accel_g"], (-.25, 0, 1))
+            self.assertEqual(result["gyro_dps"], (-3.5, 0, 2))
+            self.assertEqual(result["temperature_c"], -2.5)
+            self.assertEqual(result["sample_age_ms"], 7)
+            self.assertEqual(result["address"], 107)
+
+            result = Client(CanTransport(Bus([0, 0xff, 0xff, 0, 0, 0]), 127)).imu()
+            self.assertTrue(result["ok"])
+            self.assertFalse(result["present"])
+            self.assertFalse(result["valid"])
+            self.assertIsNone(result["sample_age_ms"])
+            self.assertIsNone(result["accel_g"])
 
     def test_http_acceptance_and_execution(self):
         class Handler(BaseHTTPRequestHandler):

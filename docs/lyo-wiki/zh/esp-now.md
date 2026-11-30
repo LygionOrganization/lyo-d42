@@ -1,6 +1,10 @@
 # ESP-NOW 通信
 
-本节适用于本仓库的 Lyo-D42 固件；出厂默认开启接收，关闭 JSON 控制。双方需在相同 Wi-Fi 信道；STA 接入路由器后可能跟随路由器信道。
+先让两台设备使用同一 Wi-Fi 信道。STA 加入路由器后，信道可能随路由器变化。Lyo-D42 出厂开启消息接收，JSON 控制需要单独授权。
+
+1. 在发送端添加接收端的 MAC，检查对端出现在列表中。
+2. 发送一条文本，在接收端查看记录。发送端的 `accepted` 只表示本机已提交。
+3. 需要执行 JSON 时，在接收端启用 T416，并只授权预期的发送端。先发送只读 `T808` 测试。
 
 | T | 示例 | 行为 |
 | --- | --- | --- |
@@ -15,6 +19,23 @@
 | 420 | `{"T":420,"after":0}` | 查询状态与 after 序号之后最多 6 条待取消息。返回 mode、enable、allow_all、macs、peers、led、buzzer、buzzer_supported、ready、channel、dropped、oldest、latest、events。 |
 | 421 | `{"T":421,"offset":0}` | 导出配置，每页最多 6 条 settings；返回 next 时继续分页。包含 Wi-Fi 密码，请妥善保存。 |
 | 422 | `{"T":422,"mac":"AA:BB:CC:DD:EE:FF"}` | 删除无线对端、boot.mission 中该 MAC 的全部 T414 记录及 T416 白名单引用；保留其它对端与全局权限。重复删除不增长文件，T422 本身不保存为任务行。 |
+
+## 发送一条 ESP-NOW 测试消息 {#chat-example}
+
+1. 确认两台设备使用相同信道。在接收端的网页 JSON 控制台发送 `{"T":411,"mode":1,"reliable":true}`。收到 `ok:true` 后说明已启用接收。
+2. 在发送端添加广播对端，然后发送文本。等上一条返回再发下一条。
+
+    ```json
+    {"T":414,"mac":"FF:FF:FF:FF:FF:FF","reliable":true}
+    ```
+
+    ```json
+    {"T":419,"macs":["FF:FF:FF:FF:FF:FF"],"text":"Hello nearby robots","reliable":true}
+    ```
+
+3. 在接收端查看聊天记录，或发送 `{"T":420,"after":0}` 后查看 `events`。发送端的 `accepted` 表示本机提交，收到的文本才确认送达。
+
+T411 和 T414 会保存设置。聊天可以在 JSON 控制关闭时使用。若需要显式关闭 JSON 控制，可在接收端单独发送 `{"T":416,"enable":false,"allow_all":false,"macs":[],"reliable":true}`。这条命令会保存设置并清空已有白名单。
 
 ## 删除对端
 

@@ -1,6 +1,6 @@
 # 用通用 CAN 接口读状态和试车
 
-这里使用 Linux 和支持 SocketCAN 的 CAN 接口。如需 AI 协助，先复制[状态查询提示词](ai.md)。若用微雪双通道板，请先按[树莓派接线与系统配置](pi-can.md)识别通道。
+准备一台带 SocketCAN 接口的 Linux 主机。先确认能收到底盘应答，再在架空状态下试车。用微雪双通道扩展板时，先按 [SPI 地址识别通道](pi-can.md)。
 
 ## 1. 接好一条 CAN 总线
 
@@ -35,34 +35,40 @@ cansend can0 601#2A08000000000000
 
 轮速是有符号小端 16 位，单位 mm/s。状态应答与请求有相同序号和操作号；确认应答与三个分片齐全，再用 Ctrl+C 结束监听。若只有发送回显，按“底盘供电和 CAN 开关 → 通道和 H/L → 500000 位速率和终端电阻 → 节点号”顺序查。若错误计数增长或显示 BUS-OFF，先断电修正接线，再重新设置接口。
 
-## 3. 用同一个 Python 例程控制
+## 3. 用 Python 读取状态和试车 {#3-python}
 
-解压[独立 Python SDK](assets/Lyo-D42-1.0.0-python-sdk.zip)，在含 `pyproject.toml` 的目录运行。完整源码用户先进入 `sdk/python`。需要 Python 3.10 以上。
+用当前源码检出目录，或解压[例程与 SDK 包](assets/lyo-d42-examples.zip)。在同时包含 `examples/python/linux_spi_can/` 和 `sdk/python/` 的目录运行下列命令。需要 Python 3.10 或更新版本。将 `can0` 换成上一步验证过的接口，节点号也按实际设置填写。
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install ".[can]"
-.venv/bin/python examples/control.py can can0 --interface socketcan --node 1
+.venv/bin/python -m pip install './sdk/python[can]'
+.venv/bin/python examples/python/linux_spi_can/01_status.py can0 --node 1
 ```
 
-确认 `ready`、两轮 `valid` 为真且车轮静止，再**显式**允许一次低速动作：
+确认 `ready` 和两轮 `valid` 为真，轮速接近零。支稳底盘并架空驱动轮，再加 `--drive` 允许一次低速动作：
 
 ```sh
-.venv/bin/python examples/control.py can can0 --interface socketcan --node 1 --drive
+.venv/bin/python examples/python/linux_spi_can/02_motion.py can0 --node 1 --drive
 ```
 
-与 USB 篇相同，`Client.status()` 先查询，`Client.drive_for(0.03, 0, 0.2, 1)` 按 0.03 m/s、0 rad/s、0.2 m/s² 直行 1 秒，退出时尝试强制停车。底盘在收到有效运动目标时自动使能。两种程序中只需更换传输：
+运动例程先读状态。默认以 0.03 m/s、0.2 m/s² 直行 1 秒，退出时请求硬停。底盘在收到有效运动目标时自动使能。确认车轮停稳后，重新运行 `01_status.py` 查看左右轮的 `mps`。更多参数、反馈和临时关闭无线见 [Linux SPI CAN 例程](linux-spi-can-examples.md)。
+
+### 在自己的 Python 程序中读 CAN 状态 {#python-can-status}
+
+按[独立目录安装 SDK](python-libraries.md#install-sdk)在 `lyo-d42-demo/` 创建 `.venv` 并安装 `[can]`。它同时安装 `lyo_d42` 和 `python-can`。把下面代码保存为 `lyo-d42-demo/read_can.py`，替换实际接口和底盘节点号。
 
 ```python
 import can
 from lyo_d42 import CanTransport, Client
 
-bus = can.Bus(interface="socketcan", channel="can0", bitrate=500000)
+bus = can.Bus(interface="socketcan", channel="can0")
 with Client(CanTransport(bus, node=1)) as robot:
     print(robot.status())
 ```
 
-确认车轮停稳，再执行一次只读命令查看左右轮 `mps`。运动中拔线时由底盘本地看门狗停用，默认 3 秒。运动超时后先读状态，避免将已执行的动作再做一次。
+从 `lyo-d42-demo/` 运行 `.venv/bin/python read_can.py`。SocketCAN 的位速率使用前面 `ip link` 的配置。应收到 `ready` 和车轮状态。退出 `with` 时，SDK 会关闭传入的 CAN 总线句柄。
+
+运动中拔线时由底盘本地看门狗停用，默认 3 秒。运动超时后先读状态，避免将已执行的动作再做一次。
 
 ## 查询其他操作 {#can-frame-reference}
 

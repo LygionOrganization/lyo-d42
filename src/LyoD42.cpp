@@ -14,6 +14,14 @@ bool integer(const JsonDocument& d,const char* key,int low,int high) {
 }
 bool LyoD42::good(int result) { return result>0 && driver_.getLastError()==0; }
 
+void LyoD42::setTorqueState(int wheel,bool enabled) {
+  if(torque_[wheel]!=enabled) {
+    torque_[wheel]=enabled;
+    currentValid_[wheel]=false;
+    currentSampled_=false;
+  }
+}
+
 void LyoD42::begin() {
   ledcAttach(21,20000,10); ledcWrite(21,0);
   driver_.pSerial=&Serial1; driver_.IOTimeOut=15;
@@ -52,7 +60,7 @@ bool LyoD42::setMode(uint8_t mode) {
   for(int index=0;index<2;++index) {
     const int i=lyo_d42::wheelIds[index];
     turnaround(); if(!good(driver_.EnableTorque(i,0))) { ok=motorError(i,"disable_ack_failed"); continue; }
-    torque_[index]=false;
+    setTorqueState(index,false);
     // Lock before changing mode: runtime changes must not wear EEPROM.
     turnaround(); if(!good(driver_.LockEprom(i))) { ok=motorError(i,"lock_ack_failed"); continue; }
     turnaround(); if(!good(driver_.SetMode(i,mode))) ok=motorError(i,"mode_ack_failed");
@@ -68,17 +76,17 @@ bool LyoD42::speed(double left,double right,uint8_t acceleration) {
   // wheel before transmitting targets; only enable wheels with nonzero targets.
   for(int i=0;i<2;++i) if(v[i]==0 && torque_[i]) {
     turnaround(); if(!good(driver_.EnableTorque(lyo_d42::wheelIds[i],0))) return motorError(lyo_d42::wheelIds[i],"disable_ack_failed");
-    torque_[i]=false;
+    setTorqueState(i,false);
   }
   const bool active[]={v[0]!=0,v[1]!=0};
   turnaround(); driver_.SyncWriteSpe(ids,2,v,a,c);
   for(int i=0;i<2;++i) if(active[i] && !torque_[i]) {
     turnaround(); if(!good(driver_.EnableTorque(lyo_d42::wheelIds[i],1))) return motorError(lyo_d42::wheelIds[i],"enable_failed");
-    torque_[i]=true;
+    setTorqueState(i,true);
   }
   for(int i=0;i<2;++i) if(!active[i]) {
     turnaround();if(!good(driver_.EnableTorque(lyo_d42::wheelIds[i],0))) return motorError(lyo_d42::wheelIds[i],"disable_ack_failed");
-    torque_[i]=false;
+    setTorqueState(i,false);
   }
   appliedLeft_=left;appliedRight_=right;
   stopSent_=left==0 && right==0;
@@ -88,11 +96,15 @@ bool LyoD42::disableOutputs() {
   bool ok=true;
   for(int i=0;i<2;++i) {
     turnaround();bool ack=good(driver_.EnableTorque(lyo_d42::wheelIds[i],0));
-    turnaround();int actual=driver_.readByte(lyo_d42::wheelIds[i],40);
-    if(!ack || driver_.getLastError()!=0 || actual!=0) {ok=false;motorError(lyo_d42::wheelIds[i],"release_not_confirmed");}
-    else torque_[i]=false;
+    turnaround();const int actual=driver_.readByte(lyo_d42::wheelIds[i],LY_TTLSD_TORQUE_ENABLE);
+    const bool confirmed=ack && driver_.getLastError()==0 && actual==0;
+    if(!confirmed) {ok=false;motorError(lyo_d42::wheelIds[i],"release_not_confirmed");}
+    else setTorqueState(i,false);
+    // The torque readback establishes zero output even if the optional current register retains a value.
+    currentRaw_[i]=0;
+    currentValid_[i]=confirmed;
   }
-  releasePending_=!ok;releaseAt_=millis();return ok;
+  releasePending_=!ok;releaseAt_=millis();currentReadAt_=releaseAt_;currentSampled_=true;return ok;
 }
 bool LyoD42::finishStop() {
   ramp_=false;appliedLeft_=appliedRight_=0;
@@ -120,7 +132,7 @@ void LyoD42::stop(const char* reason,bool disable) {
   // Position mode must be cancelled before a zero-speed command can be used.
   if(position_) { if(!setMode(1)) ready_=false; position_=segment_=false; }
   // Disable first even if a previous diagnostic command changed zero semantics.
-  for(int index=0;index<2;++index) { const int id=lyo_d42::wheelIds[index];turnaround();driver_.EnableTorque(id,0);torque_[index]=false;}
+  for(int index=0;index<2;++index) { const int id=lyo_d42::wheelIds[index];turnaround();driver_.EnableTorque(id,0);setTorqueState(index,false);}
   ramp_=false;
   speed(0,0,50);
   disableOutputs(); // Final write is disable, and readback must confirm it.
@@ -143,7 +155,7 @@ bool LyoD42::enterHold() {
   for(int index=0;index<2;++index) { const int id=lyo_d42::wheelIds[index];
     turnaround();
     if(!good(driver_.EnableTorque(id,1))) { motorError(id,"hold_enable_failed");stop("hold_failed");return false; }
-    torque_[index]=true;
+    setTorqueState(index,true);
   }
   appliedLeft_=appliedRight_=0;left_=right_=remaining_=0;
   hold_=true;enabled_=true;segment_=false;stopSent_=false;state_="hill_hold";
@@ -162,13 +174,20 @@ bool LyoD42::readFeedback() {
     uint8_t data[12]={}; turnaround();
     bool valid=driver_.Read(lyo_d42::wheelIds[i],56,data,sizeof(data))==sizeof(data) && driver_.getLastError()==0;
     valid_[i]=valid;
-    if(!valid) { ok=motorError(lyo_d42::wheelIds[i],"feedback_read_failed"); continue; }
+    if(!valid) { currentValid_[i]=false;ok=motorError(lyo_d42::wheelIds[i],"feedback_read_failed");continue; }
     pos_[i]=data[0]|(data[1]<<8); velocity_[i]=lyo_d42::decodeSpeed(data[2],data[3])*(i==0?1:-1);
     voltage_[i]=data[6]; temperature_[i]=data[7]; fault_[i]=data[9]; moving_[i]=data[10]; feedbackAt_[i]=millis();
-    // Current register support varies: a failed optional read must not stop motion.
+    // Treat a disabled output as zero only after a successful torque readback.
     if(pollCurrent) {
-      turnaround();currentRaw_[i]=driver_.ReadCurrent(lyo_d42::wheelIds[i]);
-      currentValid_[i]=driver_.getLastError()==0;
+      turnaround();
+      if(torque_[i]) {
+        currentRaw_[i]=driver_.ReadCurrent(lyo_d42::wheelIds[i]);
+        currentValid_[i]=driver_.getLastError()==0;
+      } else {
+        const int actual=driver_.readByte(lyo_d42::wheelIds[i],LY_TTLSD_TORQUE_ENABLE);
+        currentRaw_[i]=0;
+        currentValid_[i]=driver_.getLastError()==0 && actual==0;
+      }
     }
     if(fault_[i]&0xEF) ok=motorError(lyo_d42::wheelIds[i],"driver_fault"); // bit4 is normal automatic current limiting.
   }
@@ -196,7 +215,11 @@ bool LyoD42::nextSegment() {
   u16 speeds[]={u16(lyo_d42::speedRegister(moveSpeed_,maxSpeed_)),u16(lyo_d42::speedRegister(moveSpeed_,maxSpeed_))};
   u16 currents[]={current_,current_};
   turnaround(); driver_.SyncWritePosEx(ids,2,targets,speeds,a,currents);
-  for(int index=0;index<2;++index) { const int id=lyo_d42::wheelIds[index]; turnaround(); if(!good(driver_.EnableTorque(id,1))) return false; }
+  for(int index=0;index<2;++index) {
+    const int id=lyo_d42::wheelIds[index];
+    turnaround();if(!good(driver_.EnableTorque(id,1))) return false;
+    setTorqueState(index,true);
+  }
   const double v=speeds[0]*lyo_d42::speedUnit;
   const double acceleration=100.0*std::min(int(a[0])*accMultiplier_[0],int(a[1])*accMultiplier_[1]);
   segmentLimit_=uint32_t(1000*(steps/v+v/acceleration+3));
@@ -293,7 +316,7 @@ void LyoD42::snapshot(JsonDocument& out) {
     auto w=out["wheels"][i].to<JsonObject>();
     w["id"]=lyo_d42::wheelIds[i]; w["valid"]=valid_[i] && uint32_t(millis()-feedbackAt_[i])<1000;
     if(w["valid"].as<bool>()) {
-      w["current_valid"]=currentValid_[i] && uint32_t(millis()-currentReadAt_)<1500;
+      w["current_valid"]=!debug_ && currentValid_[i] && uint32_t(millis()-currentReadAt_)<1500;
       if(w["current_valid"].as<bool>()) w["current_raw"]=currentRaw_[i];
       w["mps"]=lyo_d42::speedMps(velocity_[i]);
       w["temperature_c"]=temperature_[i]; w["voltage"]=voltage_[i]*0.1; w["status"]=fault_[i];

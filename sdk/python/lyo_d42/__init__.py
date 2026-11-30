@@ -208,6 +208,8 @@ def can_encode(command, node=1):
     data = bytearray([command.get("rid", 0) & 0xff, 0] + [0] * 6)
     if t == 400 and command.get("mode") == 0 and command.get("runtime") is True:
         op = 13
+    elif t == 740:
+        op = 14
     elif t == 809:
         if set(command) - {"T", "rid", "reliable", "timeout_ms"}:
             raise ValueError("CAN SDK configuration supports timeout_ms only; use JSON for other settings")
@@ -250,10 +252,11 @@ class CanTransport:
         self.bus.send(can.Message(arbitration_id=identifier, is_extended_id=False, data=data), timeout=.5)
 
     def exchange(self, command, timeout):
-        identifier, encoded = can_encode(command, self.node)
+        _, encoded = can_encode(command, self.node)
         self.send(command)
         op = encoded[1] & 0x7f
         seq = command["rid"] & 0xff
+        has_parts = command["T"] in (740, 808)
         end = time.monotonic() + timeout
         ack, parts = False, {}
         while time.monotonic() < end:
@@ -267,14 +270,22 @@ class CanTransport:
                 if d[2]:
                     raise DeviceError("CAN command rejected; query chassis state")
                 ack = True
-            elif command["T"] == 808 and len(d) == 8:
+            elif has_parts and len(d) == 8:
                 for part in range(3):
                     if frame.arbitration_id == (0x180 + part * 0x100) | self.node:
                         parts[part] = d
-            if ack and command["T"] != 808:
+            if ack and not has_parts:
                 return {"T": command["T"], "ok": True}
             if ack and len(parts) == 3:
                 a, b, c = (parts[i] for i in range(3))
+                if command["T"] == 740:
+                    age, temperature = struct.unpack_from("<Hh", a, 3)
+                    valid = bool(a[2] & 2)
+                    return {"T": 740, "ok": True, "present": bool(a[2] & 1), "valid": valid,
+                            "sample_age_ms": None if age == 0xffff else age, "address": a[7] or None,
+                            "temperature_c": temperature / 256 if valid else None,
+                            "accel_g": tuple(x / 4096 for x in struct.unpack_from("<hhh", b, 2)) if valid else None,
+                            "gyro_dps": tuple(x / 64 for x in struct.unpack_from("<hhh", c, 2)) if valid else None}
                 return {"T": 808, "ok": True, "ready": bool(a[2]), "enabled": bool(a[3]), "led": a[7]/100,
                         "wheels": [{"id": (42, 41)[i], "valid": bool(a[4+i]), "mps": struct.unpack_from("<h", b, 2+i*2)[0]/1000,
                                     "status": b[6+i], "current_raw": struct.unpack_from("<h", c, 2+i*2)[0],
@@ -303,6 +314,10 @@ class Client:
 
     def status(self):
         return self.request({"T": 808})
+
+    def imu(self):
+        """Read the optional IMU. On CAN, use the valid flag to check sample availability."""
+        return self.request({"T": 740})
 
     def twist(self, v, w, accel_mps2, soft_stop=True):
         finite(v, -MAX_SPEED, MAX_SPEED, "v")

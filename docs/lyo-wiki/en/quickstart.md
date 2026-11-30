@@ -1,14 +1,12 @@
 # Quick start and web control
 
-Start development with [direct JSON communication](host.md): USB CDC needs Python + pyserial, and WS examples need no chassis SDK. Chassis CAN and Web peripheral CAN both use CAN 2.0A standard frames.
+Prepare a compatible 5S battery, a phone or laptop, and a stand. The first test uses the chassis access point and a browser.
 
-
-1. Raise the drive wheels and check battery polarity and motor wiring. USB power alone does not supply the motors.
-2. Connect to Wi-Fi `Robot`, password `12345678`, unless saved network settings differ.
-3. Open `http://192.168.4.1`. Use the top-right button to switch English and Chinese. Only one language is shown at a time.
-4. Check ID42/ID41 feedback, temperatures, current validity and tilt. Start with a low speed and an explicit acceleration in m/s².
-5. Hold the joystick, W/A/S/D or arrow keys to drive. Motion automatically enables the drivers. Release to stop; Space requests a hard stop. The old STOP button has been removed.
-6. Verify directions, stopping and lost-connection behavior before a floor test.
+1. **Raise both drive wheels.** With power off, support the chassis. Keep cables clear of the wheels. Connect the battery and turn on the chassis. Both wheels should stay still.
+2. **Join the chassis access point.** The factory SSID is `Robot` and the password is `12345678`. Use the saved credentials if they changed. If your phone reports no internet, stay on this network.
+3. **Open the driving page.** Visit `http://192.168.4.1`. Select your language in the top-right corner. Wait for live status and confirm valid feedback for wheel IDs 42 and 41 before moving.
+4. **Try one low-speed movement.** Choose about 0.03 m/s and 0.2 m/s². Briefly push the on-screen joystick, or press W or Up on a keyboard. Release and watch both wheels stop. Check that their speeds return to near zero.
+5. **Check recovery.** Verify direction, stopping, and lost-connection behavior with the wheels raised before a floor test. If a wheel fails to stop as expected, disconnect drive power before troubleshooting.
 
 The maximum wheel speed is0.50m/s. With Soft stop enabled, releasing the controls ramps down using the selected acceleration. With it off, the target stops directly. Faults, T800 and watchdog expiry always disable directly.
 
@@ -28,7 +26,7 @@ Raw stepper debugging is separate from chassis control; explicitly disable debug
 
 ## Firmware download tool
 
-[Portable Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip), no Python required. Fully extract it, launch Start_Download_Tool.bat, choose the port and start flashing explicitly. Normal updates preserve mission settings; factory reset erases all flash. Use the four matching images and never write firmware.bin at 0x0. Old NVS settings are not supported.
+[Portable Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip), no Python required. Fully extract it, launch `Start_Download_Tool.bat`, choose the port, and start flashing explicitly. Normal updates preserve mission settings. Factory reset erases all flash. Use the four matching images and follow the [image offsets](development.md#verify-firmware).
 
 ## ESP-NOW messages and commands
 

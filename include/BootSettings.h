@@ -115,7 +115,7 @@ inline std::vector<std::string> restorePlan(const std::string& data,bool& valid)
     JsonDocument d;
     if(deserializeJson(d,entries[i])||!d["T"].is<int>()){valid=false;continue;}
   }
-  for(int type:{400,410,414,411,417,418,604,809,416}) {
+  for(int type:{400,410,414,411,417,418,604,741,809,416}) {
     std::string last;
     for(size_t i=1;i<entries.size();++i) {
       JsonDocument d;if(deserializeJson(d,entries[i])||d["T"]!=type)continue;

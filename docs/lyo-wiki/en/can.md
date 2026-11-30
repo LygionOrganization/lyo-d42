@@ -1,4 +1,6 @@
-# CAN bus host tutorial
+# Read status and test motion over CAN
+
+Use a Linux host with a supported SocketCAN interface. Verify a reply before enabling motion. To identify the interface connected to a dual-channel HAT+, see [Raspberry Pi setup](pi-can.md).
 
 ## Sharing CAN 2.0A with peripherals
 
@@ -16,7 +18,7 @@ Send a peripheral frame from the JSON console or USB CDC:
 
 This is standard ID `0x123`; JSON uses decimal IDs. Omit `ext` or use `false/0`; `true/1` is rejected. Replace ID and bytes using the peripheral manual. Success means local driver acceptance, not peripheral execution. Web reception uses `T501`, `direction:"rx"`, with a20-frame/s display limit; it is not a lossless bus logger.
 
-Source example `examples/python/direct_json/05_can_peripheral.py` uses JSON without the chassis SDK. `examples/python/can/01_status.py` queries chassis state through a CAN adapter and needs `python-can` plus the adapter driver.
+Source example `examples/python/direct_json/05_can_peripheral.py` uses JSON without the chassis SDK. The `examples/python/linux_spi_can/` directory contains SocketCAN examples for status, motion, feedback, temporary wireless shutdown and hard stop. Those examples use the Python SDK and `python-can`.
 
 ## Physical connection
 
@@ -42,27 +44,42 @@ In another terminal query node1 with sequence42:
 cansend can0 601#2A88000000000000
 ```
 
-Expect ACK581 with sequence42/code0 plus181,281 and381, each with sequence42. All four can arrive in any order. Use three hex digits for standard IDs in can-utils. Request DLC must be8; ACK DLC is3 and status DLC8. A timeout can mean wrong node, baud, termination, switch selection or older firmware; it is not permission to replay a motion command.
+Expect ACK `581` with sequence `0x2A` and status `0`, plus `181`, `281`, and `381` with the same sequence. Frames can arrive in any order. Use three hex digits for standard IDs with `can-utils`. The request has eight bytes, the ACK has three, and each status fragment has eight. On timeout, check the node, bitrate, termination, and CAN selector. Verify state before issuing another motion command.
 
-## Python SDK
+## Read status and test motion with Python {#python-sdk}
+
+Use the current source checkout or extract the [examples and SDKs archive](assets/lyo-d42-examples.zip). Run the commands from the directory containing `examples/python/linux_spi_can/` and `sdk/python/`. Use Python 3.10 or later. Replace `can0` with the interface verified above and set the actual chassis node.
 
 ```sh
-python -m pip install './sdk/python[all]'
-python sdk/python/examples/control.py can can0 --interface socketcan --node 1
-python sdk/python/examples/control.py can PCAN_USBBUS1 --interface pcan --node 1
+python3 -m venv .venv
+.venv/bin/python -m pip install './sdk/python[can]'
+.venv/bin/python examples/python/linux_spi_can/01_status.py can0 --node 1
 ```
+
+Check that `ready` and both wheel `valid` flags are true and that the wheel speeds are near zero. Support the chassis, raise both drive wheels, and opt in to motion:
+
+```sh
+.venv/bin/python examples/python/linux_spi_can/02_motion.py can0 --node 1 --drive
+```
+
+The motion example requests 0.03 m/s for one second at 0.2 m/s² and requests a hard stop on exit. Watch both wheels stop and run `01_status.py` again to check `mps`. See the [Linux SPI CAN examples](linux-spi-can-examples.md) for motion options, feedback, and wireless shutdown.
+
+### Read CAN status from your own Python file {#python-can-status}
+
+[Install the SDK with the `[can]` extra](python-libraries.md#install-sdk) in `.venv` under `lyo-d42-demo/`. This provides both `lyo_d42` and `python-can`. Save this code as `lyo-d42-demo/read_can.py` and use the actual interface and chassis node.
 
 ```python
 import can
 from lyo_d42 import Client, CanTransport
 
-bus = can.Bus(interface='socketcan', channel='can0', bitrate=500000)
+bus = can.Bus(interface='socketcan', channel='can0')
 with Client(CanTransport(bus, node=1)) as robot:
     print(robot.status())
-    # robot.drive_for(0.03, 0, 0.2, 1)
 ```
 
-python-can also supports Vector and SLCAN when the appropriate backend/driver is available. Device channel names and driver installation depend on the adapter. The SDK owns and closes the supplied bus; use a dedicated bus instance.
+From `lyo-d42-demo/`, run `.venv/bin/python read_can.py`. SocketCAN uses the bitrate set with `ip link` above. The reply should contain `ready` and wheel feedback. The SDK closes the supplied bus handle on leaving the `with` block.
+
+The multi-transport Python SDK example also supports other adapters. From the repository or examples archive root, with the SDK and vendor driver installed, run `python sdk/python/examples/control.py can PCAN_USBBUS1 --interface pcan --node 1` for PCAN. Vector and SLCAN need their matching backends. The SDK owns and closes the bus instance you pass it.
 
 ## Rust SDK
 
@@ -75,7 +92,7 @@ Native SocketCan is Linux-only. Slcan works over a serial adapter on supported d
 
 ## Encode control and heartbeat
 
-Full op0–13 table, byte scales, bounds and feedback layout: [CAN frame reference](#can-frame-reference).
+See the [CAN frame reference](can-reference.md) for opcodes, units, ranges, and feedback layouts.
 
 ```text
 ID = 0x600 | node
@@ -92,40 +109,7 @@ A hard stop uses op0 with byte1=0 and bytes2..7 zero. ACK only means received; c
 
 ## CAN frame and byte reference {#can-frame-reference}
 
-Classic CAN 2.0A,500kbit/s,11-bit standard data frames, DLC exactly8; no RTR or CAN FD. Request ID=`0x600 | node`. op bit7 selects reliable FIFO. byte0 is uint8 sequence (0..255); byte1 is op with reliable in bit7. All multi-byte fields below are little endian.
-
-|op low7bits|T|bytes2..7|
-|---|---|---|
-|0|800|zero|
-|1|801|byte2 enable bool, rest0|
-|2|802|i16 left×100rpm, i16 right×100rpm, u8 acceleration, u8 flags|
-|3|803|i16 left mm/s, i16 right mm/s, acceleration, flags|
-|4|804|i16 v mm/s, i16 w mrad/s, acceleration, flags|
-|5|805|i16 distance mm, i16 speed mm/s, acceleration, flags|
-|6|806|i16 angle×100degrees, i16 speed mm/s, acceleration, flags|
-|7|807|u16 brightness0..1000, rest0|
-|8|808|zero; status|
-|9|809|u8 node, u8 max_speed in0.002m/s, u8 min_duty%, u8 timeout in10ms, u16 current|
-|10|810|zero; heartbeat|
-|11|811|byte2 hold bool, rest0|
-|12|809|u16 timeout_ms, rest0; supports100..60000ms|
-|13|400|bytes2..7 = 0; mode=0, runtime=true|
-
-For op2–6, flags bit7=1 selects physical acceleration in0.01m/s² (byte6=1..254), bit0 selects soft stopping; bits1–6 must be0. flags0 preserves legacy register acceleration. Distance range is−32.768..32.767m; angle−327.68..327.67degrees. Legacy op9 timeout cannot exceed2550ms; use op12 for3seconds. Its byte layout is unchanged.
-
-ACK ID=`0x580 | node`, DLC3: seq u8, op u8 (without reliable bit), code u8 (0 success,1 reject). op0 only acknowledges receipt. op12 replies as12.
-
-op8 also returns three DLC8 fragments, each starting with seq u8 and op8 u8:
-
-|ID|bytes2..7|
-|---|---|
-|0x180 + node|ready,enabled,ID42 valid,ID41 valid,ID42 voltage×10,light%|
-|0x280 + node|i16 ID42 mm/s,i16 ID41 mm/s,ID42 status,ID41 status|
-|0x380 + node|i16 ID42 current_raw,i16 ID41 current_raw,ID42 current_valid,ID41 current_valid|
-
-Collect matching node/seq ACK and all fragments in any order. CAN does not include JSON temperature, tilt, configuration or state name. SDK1.0.0 requires the third fragment and times out against older firmware. Ignore unrelated frames.
-
-Example node1/seq42/v0.1/w0/a0.2/soft/reliable: ID601, data `2A 84 64 00 00 00 14 81`. Set3000ms while disabled: ID601, data `2B 8C B8 0B 00 00 00 00`.
+See the [complete CAN frame and byte reference](can-reference.md) for operation codes, fields, and response layouts.
 
 The PlatformIO project identifier is `lyo-d42`; the display name is Lyo-D42. Current settings are saved to boot.mission; NVS settings and migration are not supported.
 

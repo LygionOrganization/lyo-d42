@@ -1,19 +1,12 @@
-// Gravity-only inclination in the robot's right-handed mounting frame.
+// The firmware publishes the gravity-only inclination used by both pages.
 class ImuAttitude {
   constructor(){this.roll=0;this.pitch=0;this.count=null;}
-  static fromPreviousAxes([x,y,z]){return [y,x,-z];}
-  static sensorToRobot([ax,ay,az]){
-    // Intrinsic Z +90, then rotated-X +180: C^T = C maps (x,y,z) to (y,x,-z).
-    return ImuAttitude.fromPreviousAxes([ax,az,-ay]);
-  }
   update(s){
-    const a=s.accel_g;
-    if(!Array.isArray(a)||a.length!==3||!a.every(Number.isFinite)||!Number.isInteger(s.sample_count)||s.sample_count<0||s.sample_count>0xffffff)return false;
-    if(s.sample_count===this.count||Math.hypot(...a)<0.05)return false;
-    const [x,y,z]=ImuAttitude.sensorToRobot(a);
-    this.roll=Math.atan2(-y,-z);
-    if(this.roll>=Math.PI)this.roll-=2*Math.PI;
-    this.pitch=Math.atan2(x,Math.hypot(y,z));
+    const tilt=s.tilt;
+    if(!tilt?.valid||!Number.isFinite(tilt.roll)||!Number.isFinite(tilt.pitch)||!Number.isInteger(s.sample_count)||s.sample_count<0||s.sample_count>0xffffff)return false;
+    const roll=tilt.roll*Math.PI/180,pitch=tilt.pitch*Math.PI/180;
+    if(s.sample_count===this.count&&roll===this.roll&&pitch===this.pitch)return false;
+    this.roll=roll;this.pitch=pitch;
     this.count=s.sample_count;return true;
   }
   angles(){return [this.roll,this.pitch];}
@@ -92,7 +85,7 @@ async function readImuView(token,live=false){
   imuLast=performance.now();$('imuResult').textContent=JSON.stringify(s,null,2);$('imuStatus').textContent=t('姿态已更新');drawImu();
 }
 async function pollImu(){
-  if(!imuLive)return;
+  if(!imuLive||$('imuZero').disabled)return;
   if(document.hidden||$('imu').hidden){stopImu();return;}
   const token=imuGeneration;
   if(!active){try{await readImuView(token,true)}catch(e){if(token!==imuGeneration)return;$('imuStatus').textContent=e.message;if(!['imu_data_not_ready','imu_no_fresh_sample'].includes(e.message)){stopImu();return;}}}
@@ -100,6 +93,24 @@ async function pollImu(){
 }
 $('imuLive').onclick=()=>{if(imuLive){stopImu();$('imuStatus').textContent=t('实时显示已暂停');return;}imuPose.count=null;imuLive=true;++imuGeneration;$('imuLive').textContent=t('暂停实时显示');$('imuLive').setAttribute('aria-pressed','true');pollImu();};
 $('readImu').onclick=()=>readImuView(imuGeneration).catch(e=>{$('imuStatus').textContent=e.message;report(e)});
+$('imuZero').onclick=async()=>{
+  const button=$('imuZero'),token=++imuGeneration;
+  clearTimeout(imuTimer);button.disabled=true;
+  try{
+    const result=await send({T:741,save:true,reliable:true},$('imuResult'));
+    if(token!==imuGeneration)return;
+    if(imuPose.update(result)){imuLast=performance.now();drawImu();}
+    const message=t('水平基准已保存');$('imuStatus').textContent=message;toast(message);
+  }catch(e){
+    if(token===imuGeneration){
+      const messages={imu_not_present:'板载惯性传感器未连接',imu_no_fresh_sample:'暂无新的惯性传感器数据',imu_invalid_gravity:'无法从当前数据获取有效重力方向',boot_save_failed_settings_unchanged:'保存开机配置失败，原设置已保留'};
+      const message=t(messages[e.message]||e.message);$('imuStatus').textContent=message;toast(message);
+    }
+  }finally{
+    button.disabled=false;
+    if(imuLive)pollImu();
+  }
+};
 new MutationObserver(()=>{if($('imu').hidden&&imuLive){stopImu();$('imuStatus').textContent=t('实时显示已暂停')}else if(!$('imu').hidden)drawImu()}).observe($('imu'),{attributes:true,attributeFilter:['hidden']});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&imuLive){stopImu();$('imuStatus').textContent=t('实时显示已暂停')}});
 window.addEventListener('resize',()=>{if(!$('imu').hidden)drawImu()});

@@ -1896,6 +1896,25 @@
     }
   },
   {
+    "T": 741,
+    "title": {
+      "zh": "横滚与俯仰校准回零",
+      "en": "Calibrate roll and pitch to level"
+    },
+    "group": {
+      "zh": "板载惯性传感器",
+      "en": "Onboard IMU"
+    },
+    "note": {
+      "zh": "底盘静止时执行，将当前姿态设为水平。默认保存到 boot.mission，同 T 替换，没有则添加。save:false 只应用到本次运行。可同时传 roll_deg（−180 到 180）和 pitch_deg（−90 到 90）恢复指定基准。",
+      "en": "Calibrate while the chassis is stationary. Saves to boot.mission by default and replaces any previous T741. Use save:false for this run only. Supply both roll_deg (−180 to 180) and pitch_deg (−90 to 90) to apply a specific reference."
+    },
+    "sample": {
+      "T": 741,
+      "save": true
+    }
+  },
+  {
     "T": 416,
     "title": {
       "zh": "ESP-NOW 控制权限",

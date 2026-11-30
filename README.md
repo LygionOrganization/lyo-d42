@@ -33,7 +33,7 @@ All chassis motion interfaces enforce the configured wheel speed limit, up to **
 1. Raise the drive wheels and check power polarity and motor wiring. USB power alone does not power the motors.
 2. Connect to Wi-Fi **Robot**, password **12345678**, unless saved settings differ.
 3. Open **http://192.168.4.1** and check feedback from left driver **ID42** and right driver **ID41**.
-4. Select a low speed and acceleration. Hold the joystick, W/A/S/D or arrow keys to drive; release to stop. Space requests a hard stop.
+4. Select a low speed and acceleration. Hold the joystick, W/A/S/D or arrow keys to drive, and release to stop. Press F to toggle the spotlight or Space to brake. Release Space and give new input to resume.
 5. Verify direction, stopping and connection-loss behavior before testing on the floor.
 
 Use the top-right language button to switch the interface. Auto hill hold permits driving and holds after stopping. With it off, stopping releases torque. The optional OLED reads cached voltage and refreshes at most once per minute after its first idle refresh; active control postpones refreshes.
@@ -42,7 +42,7 @@ Use the top-right language button to switch the interface. Auto hill hold permit
 
 [Simple Python examples: USB CDC / WebSocket](examples/python/README.md)
 
-[Development examples](examples/README.md)
+[Examples in the repository](examples/README.md) · [Step-by-step Wiki guides](https://wiki.lygion.ai/en/reference/robots/lyo-d42/examples/)
 
 Both SDKs support USB CDC, UART0, HTTP, WebSocket and CAN. Examples **read state by default**. Add `--drive` only to request the bounded one-second demonstration at 0.03 m/s.
 

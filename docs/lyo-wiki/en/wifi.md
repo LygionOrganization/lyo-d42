@@ -1,6 +1,15 @@
-# Wi-Fi diagnostics and realtime control
+# Join a local Wi-Fi network
 
-USB-CDC/CAN remain the primary interfaces. Radio initialization runs in a separate low-priority task; wired startup does not wait for Wi-Fi. The under-30-second startup acceptance target still requires hardware timing.
+Keep a phone on the chassis access point for setup. You need a 2.4 GHz network and its credentials. [Verify the access point first](quickstart.md).
+
+1. Open `http://192.168.4.1/`, then open Wi-Fi settings. Leave the chassis access-point credentials in place and enter the router SSID and password.
+2. Apply the settings. When the page reports that the configuration is saved, stop the chassis and restart it. The saved network takes effect at boot.
+3. Join the chassis access point again. Look for the STA address on the settings page or in the `sta_ip` field at `/api/info`. A detected STA address confirms that the router assigned an IP.
+4. From a computer on the same accessible network, open `http://<STA IP>/`. Check that live wheel feedback appears. If STA does not connect, verify the 2.4 GHz SSID and password from the access point. If an IP is shown but the page is unreachable, look for guest network or client isolation.
+
+## Radio startup and temporary shutdown
+
+Radio initialization runs independently of USB CDC and CAN. The under-30-second startup target still needs a hardware timing check.
 
 Startup tries configured STA for up to 8 seconds, then scans asynchronously if disconnected. Scan completion is bounded by 15 seconds from radio startup. AP candidates 1/6/11 are scored using RSSI, contention cost and adjacent-channel overlap; failure falls back to channel 1. busy_env is an approximate warning, not a spectrum measurement or automatic shutdown. A connected STA determines the shared AP channel. No periodic rescan/reconnect is performed after startup; disconnected AP retains its channel. ESP-NOW uses that current channel.
 
@@ -10,21 +19,21 @@ T400 no longer accepts a manual channel selection; old channel fields are ignore
 {"T":400,"mode":0,"runtime":true}
 ```
 
-CAN adds unused op 13 (0x0D), preserving existing layouts. For node 1 and sequence 42:
+Use CAN op13 (`0x0D`) to request the same runtime shutdown. For node 1 and sequence 42:
 
 ```sh
 cansend can0 601#2A8D000000000000
 ```
 
-Reply 581 contains sequence u8, op13 u8, then status (0=submitted, 1=failure). The radio worker performs shutdown. Python and Rust Client.disable_wifi() support USB/CAN. Radio shutdown also disables ESP-NOW.
+Reply `581` contains sequence, op13, and status. Status `0` confirms submission and `1` reports failure. Shutdown also stops ESP-NOW. Verify that the access point disappears and CAN still responds. See [manual shutdown and the startup service](linux-spi-can-examples.md#wireless-off).
 
 OLED shows CAN ID/CH, cached voltage/short AP SSID, AP IP and STA IP/status. Network changes update during idle windows; ordinary voltage checks are at most once per minute and identical frames are skipped. No OLED is required. /api/info exposes actual channel, wifi_phase, busy_env, sta_rssi and ap_client_rssi (1 means unavailable).
 
-The browser uses /ws: the focused control page prepares its session in advance, so ready keyboard/joystick input sends immediately without a per-gesture handshake, changing targets up to 20 Hz, unchanged targets/heartbeats at 10 Hz, telemetry at 1 Hz. DualSlot retains only the latest pending speed; bounded reliable commands remain available. Successful high-rate results are not broadcast. Release sends zero with the configured ramp; blur/navigation/page close releases ownership. Space sends global hard stop T800. Backpressure discards input rather than accumulating commands.
+The browser uses /ws: the focused control page prepares its session in advance, so ready keyboard/joystick input sends immediately without a per-gesture handshake, changing targets up to 20 Hz, unchanged targets/heartbeats at 10 Hz, telemetry at 1 Hz. DualSlot retains only the latest pending speed; bounded reliable commands remain available. Successful high-rate results are not broadcast. Release sends zero with the configured ramp; blur/navigation/page close releases ownership. During manual driving, Space sends T804 with zero linear and angular speed and 1.5 m/s² braking. It clears held input and keeps the control session. During a position move or if the velocity command cannot be sent, Space falls back to T800. Backpressure discards input rather than accumulating commands.
 
 WS clients explicitly send {"control":"arm","nonce":1}; the reply contains control=armed, session, seq, now and nonce. Motion/enable/hold/heartbeat frames include session, increasing seq and stamp (server now plus monotonic elapsed time since receiving the handshake reply). Duplicate/reversed sequences, expired sessions and commands at least 200 ms old are rejected, including at execution. A server-side 500 ms watchdog stops only the wireless owner. Disconnect, T800 and faults revoke sessions; reconnect never resumes prior motion. Successful wired motion/heartbeat takes ownership and survives later wireless timeout/release. Global T800 always stops all sources.
 
-HTTP /api/cmd remains available. Queries and non-motion debugging need no session. For motion, POST an empty body to /api/control/claim to obtain session/now; attach the same seq/stamp fields. Only one HTTP or WS controller can hold ownership (409 on conflict). HTTP/WS ownership becomes reclaimable after 1 second without valid input; motion still stops at 500 ms. This is ownership arbitration, not authentication. Updated Python/Rust transports perform the handshake automatically and never retry motion. Old network SDKs must be updated; USB/CAN motion interfaces remain unchanged. Queries never renew motion heartbeat.
+Send HTTP JSON to `/api/cmd`. Queries and non-motion debugging need no session. To drive, POST an empty body to `/api/control/claim` to obtain `session` and `now`, then attach `seq` and `stamp` to motion commands. One HTTP or WebSocket controller can hold ownership at a time. A conflict returns `409`. Motion stops at 500 ms without valid input, and ownership can be reclaimed after one second. The Python and Rust transports handle the handshake. Queries leave the motion heartbeat unchanged.
 
 /api/chassis includes web_dropped, web_timeouts and web_queue_max_ms (maximum command age including estimated transport time). Host tests cover scoring/startup decisions, sequence/session/expiry, wired takeover, watchdog, CAN encoding and UI. Actual radio behavior, channel retention, ESP-NOW, I2C faults, startup timing and physical response require hardware acceptance. No hardware was flashed.
 
@@ -33,13 +42,13 @@ Velocity T802–T804 always uses the latest-target slot, including reliable requ
 [Espressif AP/STA shared-channel reference](https://docs.espressif.com/projects/esp-idf/en/release-v5.3/esp32s3/api-guides/wifi.html).
 
 
-Boot fix (2026-11-16): ELF prefix `51d43d6fe` could panic with LoadProhibited while restoring T414 peers before ESP-NOW initialization. The fix defers native peer registration and HTTP startup; boot.mission need not be erased. Host tests and compilation pass, but hardware cold-boot retesting with original settings is still required.
+At startup, peer records load from `boot.mission`. ESP-NOW registers them after initialization. HTTP starts when the network task signals it is ready.
 
 
 ## WebSocket control recovery
 
 Up to four pages can remain connected. An open observer does not own motion control. The focused control page prepares its session before input; ready keyboard/joystick gestures send immediately without another handshake. An active controller is never displaced: competitors receive a busy message instead of a reconnect loop. Blur, navigation and page close release a prepared session too. Idle ownership can be reclaimed after one second. If the connection is not ready, gestures are discarded with a visible prompt, never queued for later execution.
 
-Connection ping/pong (1 Hz) does not renew motion heartbeat or ownership. After 3.5 seconds without a reply the browser retires the socket and reconnects without waiting for its TCP close handshake; callbacks from an old connection cannot close its replacement. Reconnection never replays previous input.
+The browser uses WebSocket for connection status and sends a ping when it connects, then once per second. A matching pong with a short round trip refreshes the browser's estimate of controller time without renewing motion heartbeat or ownership. After 3.5 seconds without a reply the browser retires the socket and reconnects without waiting for its TCP close handshake. Reconnection clears earlier inputs. Give a fresh input to drive again.
 
 Normal ownership release reports stopped without increasing the heartbeat timeout counter. Telemetry HTTP failure only marks data stale. An aged target is dropped without invalidating the session or clearing live input; the next fresh sequenced target may execute. No motion is retried. The 200 ms target freshness limit and independent 500 ms motion watchdog remain. T800 and real faults still stop and invalidate old motion. Browser acceleration: 0.01–1 m/s²; spotlight steps: 0%, 20%, 40%, 60%, 80%, 100%, with zero sent immediately. Hardware latency and radio stability remain unverified.

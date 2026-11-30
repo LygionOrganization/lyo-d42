@@ -1,8 +1,11 @@
 #pragma once
 #include <ESP32-TWAI-CAN.hpp>
+#include <cmath>
 #include "IdleDisplayPolicy.h"
 // CAN 2.0A: request 0x600+node, ACK 0x580+node, status 0x180/280/380+node.
 // Byte 0: sequence; byte 1: operation (request bit 7 selects reliable FIFO).
+constexpr uint8_t canImuOp = 14;
+constexpr int canImuCommand = 740;
 bool sendCANFrame(uint32_t id,bool ext,const uint8_t* data,uint8_t len) {
   if(ext||len>8||id>0x7ff)return false;
   twai_message_t f={};f.identifier=id;f.extd=0;f.data_length_code=len;
@@ -16,12 +19,43 @@ bool sendJsonAsCAN(const JsonDocument& d) {
   for(JsonVariantConst v:a){if(!v.is<int>()||v.as<int>()<0||v.as<int>()>255)return false;bytes[i++]=v.as<int>();}
   return sendCANFrame(d["id"],d["ext"].as<bool>(),bytes,i);
 }
+static void sendCANImu(uint32_t node, uint8_t seq, const JsonDocument& out) {
+  const bool valid = out["ok"].as<bool>();
+  const int32_t sampleAge = out["sample_age_ms"] | -1;
+  const uint16_t age = sampleAge >= 0 && sampleAge < 0xffff ? uint16_t(sampleAge) : 0xffff;
+  uint8_t data[8] = {seq, canImuOp};
+  auto put16 = [&](int offset, uint16_t value) {
+    data[offset] = uint8_t(value);
+    data[offset + 1] = uint8_t(value >> 8);
+  };
+  data[2] = (out["present"].as<bool>() ? 1 : 0) | (valid ? 2 : 0);
+  put16(3, age);
+  put16(5, valid ? uint16_t(std::lround(out["temperature_c"].as<double>() * 256)) : 0);
+  data[7] = out["address"].as<uint8_t>();
+  sendCANFrame(0x180U | node, false, data, 8);
+
+  // Scale to the sensor's signed 16-bit units to retain its full resolution.
+  for (int axis = 0; axis < 3; ++axis) {
+    put16(2 + axis * 2, valid ? uint16_t(std::lround(out["accel_g"][axis].as<double>() * 4096)) : 0);
+  }
+  sendCANFrame(0x280U | node, false, data, 8);
+  for (int axis = 0; axis < 3; ++axis) {
+    put16(2 + axis * 2, valid ? uint16_t(std::lround(out["gyro_dps"][axis].as<double>() * 64)) : 0);
+  }
+  sendCANFrame(0x380U | node, false, data, 8);
+}
 void lyo_d42CanResult(const JsonDocument& in,const JsonDocument& out) {
   if(!in["_can"].is<int>())return;
   uint8_t seq=uint8_t(in["rid"].as<uint32_t>());uint32_t node=in["_can"].as<uint32_t>();
-  uint8_t op=in["_can_op"] | (in["T"].as<int>()-800);
-  uint8_t d[8]={uint8_t(seq),op,uint8_t(out["ok"].as<bool>()?0:1)};
+  const uint8_t op = in["_can_op"].as<uint8_t>();
+  // An unavailable IMU is a successful query with an invalid sample flag.
+  const bool ok = out["ok"].as<bool>() || op == canImuOp;
+  uint8_t d[8]={uint8_t(seq),op,uint8_t(ok?0:1)};
   sendCANFrame(0x580U|node,false,d,3);
+  if (op == canImuOp) {
+    sendCANImu(node, seq, out);
+    return;
+  }
   if(in["T"].as<int>()==808) {
     d[2]=out["ready"].as<bool>();d[3]=out["enabled"].as<bool>();
     d[4]=out["wheels"][0]["valid"].as<bool>();d[5]=out["wheels"][1]["valid"].as<bool>();
@@ -47,10 +81,14 @@ void receiveCANasJson() {
     String text;serializeJson(log,text);if(ws.availableForWriteAll())ws.textAll(text);
   }
   if(f.identifier!=(0x600U|uint32_t(chassis.canId()))||f.data_length_code!=8)return;
-  uint8_t op=f.data[1]&0x7f;if(op>13)return;
+  uint8_t op=f.data[1]&0x7f;if(op>canImuOp)return;
 
   auto s16=[&](int i){return int16_t(uint16_t(f.data[i])|(uint16_t(f.data[i+1])<<8));};
-  JsonDocument cmd;cmd["T"]=op==13?400:op==12?809:800+op;cmd["_can_op"]=op;cmd["rid"]=uint32_t(0xCA000000U|f.data[0]);cmd["_can"]=chassis.canId();cmd["reliable"]=bool(f.data[1]&0x80);
+  int command = 800 + op;
+  if (op == 12) command = 809;
+  if (op == 13) command = 400;
+  if (op == canImuOp) command = canImuCommand;
+  JsonDocument cmd;cmd["T"]=command;cmd["_can_op"]=op;cmd["rid"]=uint32_t(0xCA000000U|f.data[0]);cmd["_can"]=chassis.canId();cmd["reliable"]=bool(f.data[1]&0x80);
   if(op==13){cmd["mode"]=0;cmd["runtime"]=true;}
   if(op==12)cmd["timeout_ms"]=uint16_t(f.data[2]|(f.data[3]<<8));
   if(op==11){if(f.data[2]>1)return;cmd["hold"]=bool(f.data[2]);}

@@ -20,9 +20,11 @@ class Clock:
 
 
 class ExampleTests(unittest.TestCase):
-    def test_no_sdk_imports(self):
+    def test_json_examples_have_no_sdk_imports(self):
         root = Path(__file__).resolve().parents[1] / "examples/python"
         for path in root.rglob("*.py"):
+            if path.is_relative_to(root / "linux_spi_can"):
+                continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom):

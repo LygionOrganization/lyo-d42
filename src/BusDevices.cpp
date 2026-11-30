@@ -1,6 +1,5 @@
 #include "BusDevices.h"
 #include "I2cGuard.h"
-#include "ImuTilt.h"
 #include <cstring>
 #include <cmath>
 
@@ -72,43 +71,84 @@ void BusDevices::pollImu() {
   publishSnapshot();
 }
 
-bool BusDevices::handle(const JsonDocument& in, JsonDocument& out) {
+bool BusDevices::readImuSample(OptionalQMI8658::Sample& sample, JsonDocument& out) {
+  if (backgroundImu_) {
+    const auto value = snapshot();
+    out["present"] = value.present;
+    const uint32_t age = millis() - value.updated;
+    out["sample_age_ms"] = value.valid ? int32_t(age) : -1;
+    if (!value.valid || age > 100) {
+      failure(out,value.present ? "imu_no_fresh_sample" : value.error);
+      return false;
+    }
+    sample = value.sample;
+    out["address"] = value.address;
+    return true;
+  }
+  I2cGuard guard;
+  if (!guard.acquired) { failure(out,"imu_bus_busy"); return false; }
+  out["present"] = imu.present();
+  Wire.setClock(400000);
+  for (unsigned attempt=0;attempt<4;++attempt) {
+    if (imu.sample(sample)) { out["address"] = imu.address(); return true; }
+    if (std::strcmp(imu.error(),"imu_data_not_ready")!=0) break;
+    if (attempt<3) delay(2);
+  }
+  failure(out,imu.error());
+  return false;
+}
+
+void BusDevices::calibrateLevel(const JsonDocument& in, JsonDocument& out, bool restoring) {
+  const JsonVariantConst save=in["save"],roll=in["roll_deg"],pitch=in["pitch_deg"];
+  if (!save.isUnbound() && !save.is<bool>()) { failure(out,"imu_invalid_calibration_save"); return; }
+  const bool persist=!restoring && (save|true);
+  std::lock_guard<std::mutex> writer(levelWriteMutex_);
+  imu_tilt::Level next;
+  OptionalQMI8658::Sample sample;
+  const bool capture=!restoring && roll.isUnbound() && pitch.isUnbound();
+  if (!capture) {
+    next={roll.as<double>(),pitch.as<double>()};
+    if (!roll.is<double>() || !pitch.is<double>() || !std::isfinite(next.roll) || !std::isfinite(next.pitch) ||
+        next.roll < -180 || next.roll > 180 || next.pitch < -90 || next.pitch > 90) {
+      failure(out,"imu_invalid_level_angles"); return;
+    }
+  } else {
+    if (!readImuSample(sample,out)) return;
+    // Measure in the factory mounting frame so each calibration replaces the previous one.
+    const auto measured=imu_tilt::fromAcceleration(sample.ax,sample.ay,sample.az);
+    if (!measured.valid) { failure(out,"imu_invalid_gravity"); return; }
+    next={measured.roll,measured.pitch};
+  }
+  if (persist) {
+    JsonDocument setting;
+    setting["T"]=IMU_LEVEL;setting["roll_deg"]=next.roll;setting["pitch_deg"]=next.pitch;
+    if (!persistSettings_ || !persistSettings_(setting)) { failure(out,"boot_save_failed_settings_unchanged"); return; }
+  }
+  {
+    std::lock_guard<std::mutex> lock(snapshotMutex_);
+    level_=next;
+  }
+  out["roll_deg"]=next.roll;out["pitch_deg"]=next.pitch;
+  if (capture) { out["sample_count"]=sample.sampleCount;writeTilt(sample,true,out); }
+  out["saved"]=persist;out["ok"]=true;
+}
+
+bool BusDevices::handle(const JsonDocument& in, JsonDocument& out, bool restoring) {
   const int type = in["T"] | -1;
   if (type != BUS_SCAN && (type < NODE_ID || type > NODE_SBUS) &&
       (type < STEPPER_ID || type > STEPPER_ENABLE) && type != ENCODER_ORIGIN &&
-      type != ENCODER_READ && type != IMU_READ) return false;
+      type != ENCODER_READ && type != IMU_READ && type != IMU_LEVEL) return false;
   out["T"] = type; out["ok"] = false;
   if (in["rid"].is<uint32_t>()) out["rid"] = in["rid"];
+  if (type == IMU_LEVEL) { calibrateLevel(in,out,restoring); return true; }
   if (type == IMU_READ) {
     OptionalQMI8658::Sample s;
-    if (backgroundImu_) {
-      const ImuSnapshot value = snapshot();
-      out["present"] = value.present;
-      const uint32_t age = millis() - value.updated;
-      out["sample_age_ms"] = value.valid ? int32_t(age) : -1;
-      if (!value.valid || age > 100) {
-        failure(out,value.present ? "imu_no_fresh_sample" : value.error);
-        return true;
-      }
-      s=value.sample; out["address"] = value.address;
-    } else {
-      I2cGuard guard;
-      if (!guard.acquired) { failure(out,"imu_bus_busy"); return true; }
-      out["present"] = imu.present();
-      Wire.setClock(400000);
-      bool fresh=false;
-      for(unsigned attempt=0;attempt<4;++attempt) {
-        if(imu.sample(s)){fresh=true;break;}
-        if(std::strcmp(imu.error(),"imu_data_not_ready")!=0)break;
-        if(attempt<3)delay(2);
-      }
-      if(!fresh){failure(out,imu.error());return true;}
-      out["address"] = imu.address();
-    }
+    if (!readImuSample(s,out)) return true;
     out["ok"] = true; out["temperature_c"] = s.temperature;
     out["sample_count"] = s.sampleCount;
     auto a = out["accel_g"].to<JsonArray>(); a.add(s.ax); a.add(s.ay); a.add(s.az);
     auto g = out["gyro_dps"].to<JsonArray>(); g.add(s.gx); g.add(s.gy); g.add(s.gz);
+    writeTilt(s,true,out);
     return true;
   }
   if (type == BUS_SCAN) {
@@ -234,14 +274,20 @@ bool BusDevices::handle(const JsonDocument& in, JsonDocument& out) {
   status(stepper_,out); return true;
 }
 
-// The Web model and telemetry share the intrinsic Z +90 / rotated-X +180 basis.
+// The 3D view and chassis telemetry use the same calibrated inclination.
 void BusDevices::chassisTilt(JsonDocument& out) {
   const auto value=snapshot();
+  writeTilt(value.sample,value.valid && uint32_t(millis()-value.updated)<=100,out);
+}
+
+void BusDevices::writeTilt(const OptionalQMI8658::Sample& s, bool fresh, JsonDocument& out) {
   auto tilt=out["tilt"].to<JsonObject>();
-  const auto& s=value.sample;
-  const auto angles=imu_tilt::fromAcceleration(s.ax,s.ay,s.az);
-  tilt["valid"]=value.valid && uint32_t(millis()-value.updated)<=100 && angles.valid;
-  if(!tilt["valid"].as<bool>()) return;
-  tilt["roll"]=angles.roll;
-  tilt["pitch"]=angles.pitch;
+  imu_tilt::Level reference;
+  {
+    std::lock_guard<std::mutex> lock(snapshotMutex_);
+    reference=level_;
+  }
+  const auto angles=fresh?imu_tilt::fromAcceleration(s.ax,s.ay,s.az,reference):imu_tilt::Angles{};
+  tilt["valid"]=angles.valid;
+  if (angles.valid) { tilt["roll"]=angles.roll;tilt["pitch"]=angles.pitch; }
 }

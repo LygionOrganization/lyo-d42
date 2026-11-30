@@ -21,6 +21,6 @@ Linux / SBC 使用 `.venv/bin/python`。修改脚本顶部 `ADDRESS`（COM7、/d
 
 每条有效的 T804 速度目标都会刷新运动心跳。例程每 100 ms 发送一次。USB 默认超时为 3 秒，可在完整 T808 回复的 `timeout_ms` 中查看当前设置。WS 另有 500 ms 失联停车保护。状态查询和灯光不会续期。
 
-外设 CAN 2.0A 标准帧通过 [05_can_peripheral.py](direct_json/05_can_peripheral.py) 的 T501 JSON 发送，先按外设手册修改 ID/数据并启用 `SEND_FRAME`。通过 CAN 适配器查询底盘使用 [can/01_status.py](can/01_status.py)，另需 `python-can` 与适配器驱动，固定 500 kbit/s、11 位标准帧。
+外设 CAN 2.0A 标准帧通过 [05_can_peripheral.py](direct_json/05_can_peripheral.py) 的 T501 JSON 发送，先按外设手册修改 ID/数据并启用 `SEND_FRAME`。通过 Linux SocketCAN 读反馈、试车或关闭底盘无线，见 [Linux SPI CAN 单元例程](linux_spi_can/README.zh-CN.md)。
 
 只读入口：[serial_status.py](serial_status.py)；任意单条 JSON：[json_command.py](json_command.py)。需要封装接口时，可选用 [Python SDK](../../sdk/python/README.md)（实际项目路径 `sdk/python/`）。
