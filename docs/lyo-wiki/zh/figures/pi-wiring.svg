@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="472" viewBox="0 0 720 472" role="img" aria-labelledby="title desc">
+<title id="title">一条 CAN 2+2 线束的电源和通信路径</title>
+<desc id="desc">底盘电池正负接 HAT+ 的宽压输入正负，CAN_H 和 CAN_L 接 CAN_0 的 H、L。HAT+ 向树莓派供电，并经 SPI 通信。各端子按功能分组，不表示物理针序。</desc>
+<style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#163447}.head{font-size:22px;font-weight:700}.lab{font-size:18px}.sm{font-size:16px;fill:#415865}.group{fill:#f3f7f9;stroke:#aabfc7;stroke-width:1.5}.port{fill:#fff;stroke:#b5c7cc}</style>
+<rect width="720" height="472" rx="12" fill="#fff"/>
+<rect class="group" x="12" y="20" width="262" height="272" rx="13"/>
+<rect class="group" x="432" y="20" width="276" height="272" rx="13"/>
+<text class="head" x="30" y="56">Lyo-D42</text><text class="sm" x="30" y="81">顶部 CAN 2+2</text>
+<text class="head" x="450" y="56">2-CH CAN HAT+</text><text class="sm" x="450" y="81">外部电源输入与 CAN_0</text>
+<g class="lab">
+<text x="32" y="128">电池正极</text><text x="462" y="128">宽压输入 ＋</text>
+<text x="32" y="166">电池负极</text><text x="462" y="166">宽压输入 －</text>
+<text x="32" y="224">CAN_H</text><text x="462" y="224">CAN_0 · H</text>
+<text x="32" y="262">CAN_L</text><text x="462" y="262">CAN_0 · L</text></g>
+<g fill="none" stroke-width="4" stroke-linecap="round">
+<path d="M242 122h203" stroke="#af4940"/><path d="M242 160h203" stroke="#414d55"/>
+<path d="M242 218h203" stroke="#007266"/><path d="M242 256h203" stroke="#31638a" stroke-dasharray="9 5"/></g>
+<text class="sm" x="319" y="109">电源对</text><text class="sm" x="311" y="205">双绞信号对</text>
+<path d="M455 292v44m-7 -9 7 9 7 -9 M635 292v44m-7 -9 7 9 7 -9" fill="none" stroke="#426778" stroke-width="3"/>
+<rect class="port" x="15" y="344" width="690" height="68" rx="11"/>
+<text class="head" x="32" y="386">树莓派 4B</text><text class="lab" x="393" y="384">板载稳压供电</text><text class="lab" x="600" y="384">SPI 通信</text>
+<text class="sm" x="20" y="448">按触点名称核对线束。图中位置只表示电气连接。</text>
+</svg>

@@ -1,105 +1,58 @@
-# USB CDC 与 UART 控制教程
+# 用 USB 读状态和试车
 
-## 选择接口
+有一台电脑、一根支持数据传输的 USB 线和已供电的底盘就可以开始。可以先把[只读查询提示词](ai.md)交给 AI，也可以按下面四步自己操作。
 
-- **Type-C USB**：ESP32-S3原生USB CDC，运行固件后用于上位机。Windows通常为COM口，Linux常为`/dev/ttyACM0`。SDK可填写115200；原生CDC传输不是按这个波特率输出物理UART。
-- **Type-C UART**：板载USB转串口，连接UART0，固件JSON通信波特率 **1000000**。该口也用于自动下载。UART0默认不输出反馈，SDK的uart模式会先发送T604开启回复。
-- 不要混淆主控USB/UART和电机TTL总线（UART1 TX4/RX5）。不要在连接上位机时占用电机总线针脚。烧录期间关闭上位机和串口监视器。
+## 1. 找到通信端口
 
-## 直接 JSON：推荐入门
+架空驱动轮，接好底盘电池。先看电脑的端口列表，再将数据线插入底盘的**原生 Type-C USB**。Windows 打开设备管理器的“端口（COM 和 LPT）”，记下新出现的 COM 编号；Linux 用 `ls /dev/ttyACM*` 对比插拔前后结果。原生口承载 USB CDC；另一个 Type-C UART 是下载/UART0 口，协议和反馈设置不同。USB 线不能代替电机电源。
 
-USB CDC 只需在 venv 安装 `pyserial`，无需底盘 SDK；`json` 属于 Python 标准库。先通过 [直接 JSON 上手](host.md) 的最小程序发送 `{"T":808,"rid":1}` 并读取对应回复，再运行源码 `examples/python/usb_cdc/` 的呼吸灯、低速运动和反馈例程。只需改代码顶部 COM 口，不使用命令行参数。每条 JSON 以换行结束。
+## 2. 安装 Python SDK
 
-## 可选 SDK 安装与只读检查
+安装 Python 3.10 或更高版本，解压[独立 Python SDK](assets/Lyo-D42-1.0.0-python-sdk.zip)。在含 `pyproject.toml` 的目录打开终端。使用完整源码包时，先进入 `sdk/python`。
 
-从[上位机页面](host.md)下载源码/SDK，解压后进入项目目录：
+**Windows PowerShell**
 
 ```powershell
-python -m pip install "./sdk/python[all]"
-python -m serial.tools.list_ports
-python sdk/python/examples/control.py usb COM7
-# UART端口使用1Mbps并自动开启回复：
-python sdk/python/examples/control.py uart COM8
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install ".[serial]"
+.\.venv\Scripts\python.exe -m serial.tools.list_ports -v
 ```
 
-Linux将COM7替换为`/dev/ttyACM0`，确保账号具有串口访问权限（常见为dialout组）。端口名称以实际枚举为准。状态查询应显示T808、ok:true、两轮valid及当前配置；没有驱动器也应能连接，但运动会被拒绝。SDK默认只读，不会使能电机。
+**Linux**
 
-## 原始JSON通信
-
-每条指令末尾加换行`\n`；最长255字节，不含换行。输出中可能夹杂启动日志和其它结果，必须按rid匹配，不能假定下一行就是回复。
-
-```python
-import json
-import time
-import serial
-
-with serial.Serial('COM7', 115200, timeout=0.1, write_timeout=0.5) as port:
-    port.write(b'{"T":808,"rid":42}\n')
-    end = time.monotonic() + 2
-    buffer = bytearray()
-    while time.monotonic() < end:
-        buffer.extend(port.read(1))
-        if len(buffer) > 8192:
-            raise RuntimeError('Reply too large')
-        if buffer.endswith(b'\n'):
-            try:
-                response = json.loads(buffer)
-            except (ValueError, UnicodeError):
-                response = None
-            buffer.clear()
-            if isinstance(response, dict) and response.get('rid') == 42:
-                print(response)
-                break
-    else:
-        raise TimeoutError('No matching response')
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install ".[serial]"
+.venv/bin/python -m serial.tools.list_ports -v
 ```
 
-UART0模式将端口波特率设为1000000，并在查询前写入`{"T":604,"echo":0,"uart":1,"usb":1}\n`。此设置为运行期设置。UART电平连接仅使用兼容3.3V接口并共地，禁止接传统RS232电压。
+## 3. 先读状态
 
-## 有限时长运动
-
-确认轮子可安全转动后明确添加`--drive`：
+下面以 Windows 的 COM5 为例，把它换成自己的端口。
 
 ```powershell
-python sdk/python/examples/control.py usb COM7 --drive
+.\.venv\Scripts\python.exe examples/control.py usb COM5
 ```
 
-示例以0.03m/s、0.2m/s²运行1秒，每100ms更新，最后发送T800。T800没有JSON执行ACK；发送成功并不等于机械已停。
+Linux 示例为 `.venv/bin/python examples/control.py usb /dev/ttyACM0`。看到本次回复中的 `T: 808`、`ok: True`、`wheels`，说明查询已到达底盘。依次找左轮 ID42、右轮 ID41 的 `valid` 和 `mps`。启动运动前两轮都应有效，车轮静止，且没有其他程序在驾驶。端口能打开却读不到这些字段时，先排查连接。
+
+## 4. 显式运行一秒
+
+```powershell
+.\.venv\Scripts\python.exe examples/control.py usb COM5 --drive
+```
+
+Linux 在同一条状态命令末尾加 `--drive`。此选项明确允许例程发运动目标，底盘会自动使能。例程调用的核心如下，可在你自己的程序中使用：
 
 ```python
 from lyo_d42 import Client, SerialTransport
-with Client(SerialTransport('COM7')) as robot:
-    try:
-        robot.twist(0.05, 0, 0.2)
-        # The application must keep updating valid commands while motion is intended.
-        # Use drive_for for a complete bounded demo.
-    finally:
-        robot.stop()
+
+with Client(SerialTransport("COM5", 115200)) as robot:
+    state = robot.status()
+    if state.get("ready") and len(state["wheels"]) == 2 and all(w["valid"] for w in state["wheels"]):
+        robot.drive_for(0.03, 0, 0.2, 1)
 ```
 
-不要启动与应用输入无关的永续心跳线程。导航输入过期应主动停车；程序卡死/拔线后由固件3秒看门狗兜底。柔性停止需要继续心跳直到结束，不能发一个零速度便立即关闭进程。详细字段见[JSON/CAN协议](api.md)。
+这段代码运行即允许动作。四个参数依次为线速度 **0.03 m/s**、角速度 **0 rad/s**、加速度 **0.2 m/s²** 和时长 **1 s**。SDK 在限时内更新速度目标，并在正常结束、异常或 Ctrl+C 时通过 `finally` 尝试发送 T800 强制停车；上下文退出会关闭端口。停稳后重新运行只读命令，核对两轮有效且轮速回到零附近。拔线后主机无法送达停车指令，底盘由有线运动看门狗停用，默认 3 秒；只读查询不会延长这个时限。
 
-## Rust
-
-```powershell
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- usb COM7
-cargo run --manifest-path sdk/rust/Cargo.toml --example control -- uart COM8
-```
-
-默认只读；明确添加`--drive`才执行同样的有限时长运动。
-
-## 排查
-
-- 无端口：检查数据线、USB/UART口选择、设备管理器与USB转串口驱动。
-- 有日志但无回复：检查换行、rid、UART波特率和T604回复配置。
-- 超时后先查询T808；不要自动重发T805/T806，以免执行两次。
-- 电流raw为空：当前驱动固件可能不支持寄存器69–70；不能将空值当0A。
-
-
-[Wi-Fi 辅助调试、关闭无线及会话协议](wifi.md)。
-
-## 连续发送 JSON
-
-每条指令以换行结束。所有高频指令共用一个待执行槽，中间目标可被后来的其他类型指令覆盖。需要确认执行结果时使用带独立 rid 的可靠请求。T808 返回 boot_id（每次启动重新生成）、uptime_ms、reset_reason 及 usb_rx_lost_bytes（本次启动后 CDC 驱动报告的溢出字节数）。运行 `python tools/diagnostics/usb_cdc_stress.py COM10 --seconds 180 --rate 0` 可不限频混合发送只读查询，并在开始和结束时核对 boot_id。
-
-压测每秒显示区间频率，结束时显示全程平均。TX 是电脑每秒写入串口的完整 JSON 指令数；RX 是每秒收到的完整 T604（T603 的回复）和 T740 JSON 条数。invalid_lines 统计无法解析的非空行。高频槽会覆盖待执行指令，因此两者可以不同。新版支持简短健康查询 `{"T":808,"brief":true,"rid":1}`。若只能收到 T603 的短回复，脚本仍测试频率，并标明无法核验重启和溢出。
+**没有端口**先换支持数据传输的线并核对原生口。**端口占用**先关闭串口监视器和其他控制程序；Linux 出现权限错误时检查串口设备所属用户组。**打开成功但查询超时**重新对比插拔列表，核对底盘供电和固件版本。需要直接发送换行 JSON 时，见[接口参考](api.md)。

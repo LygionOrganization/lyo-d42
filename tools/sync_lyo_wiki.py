@@ -27,6 +27,9 @@ def main():
         target.mkdir(parents=True, exist_ok=True)
         for p in (ROOT / "docs/lyo-wiki" / locale).glob("*.md"):
             shutil.copy2(p, target / p.name)
+        figures = ROOT / "docs/lyo-wiki" / locale / "figures"
+        if figures.is_dir():
+            shutil.copytree(figures, target / "figures", dirs_exist_ok=True)
         assets = target / "assets"
         assets.mkdir(exist_ok=True)
         for name in (*manifest["artifacts"], "manifest.json", "SHA256SUMS.txt"):

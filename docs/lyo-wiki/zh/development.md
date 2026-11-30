@@ -1,5 +1,7 @@
 # 进阶二次开发与固件构建
 
+如果目标是在电脑上控制底盘，可先[让 AI 帮你写上位机程序](ai.md)，或直接从 [USB](usb-cdc.md)、[CAN](can.md) 开始。下面的构建流程用于修改底盘固件本身。
+
 ## 环境与构建
 
 使用配套 Lyo-D42 源码，在 VS Code / PlatformIO 打开含 platformio.ini 的目录。开发环境安装步骤见[PlatformIO 开发教程](../../../tutorials/platformio-development/index.md)。

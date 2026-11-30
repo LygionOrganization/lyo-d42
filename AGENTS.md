@@ -21,3 +21,10 @@ Windows host tests: python test/run_chassis_tests.py (also --can, --screen), pyt
 Release packaging: python tools/package_release.py; inspect the SHA256 manifest and release validation report. Do not invent licensing for inherited libraries; retain their notices.
 
 Product display name: Lyo-D42. Project identifier: lyo-d42. Application settings use boot.mission exclusively. Do not add NVS settings, migration, or legacy firmware compatibility paths.
+
+## First program for a customer
+
+- Start in `sdk/python` (or the extracted Python SDK root). Read its AGENTS.md, pyproject.toml, examples/control.py and lyo_d42/__init__.py. USB CDC and CAN are the standard host links. Use AP/STA for bench tests or a nearby host when wiring is impractical.
+- Read status before any opt-in movement. Tie motion updates to fresh operator input. On stale input, release or loss of focus, retire the input and attempt a hard stop. Reconnection starts disarmed. See docs/lyo-wiki/zh/ai.md for the local browser → host service → SDK example.
+- Author customer pages in docs/lyo-wiki/zh. The local wiki sync copies pages and illustrations to docs/reference/robots/lyo-d42. Update the Chinese Lyo-D42 navigation in the wiki's mkdocs.yml when adding a page. The public byte layout lives in docs/LYO_D42_API.md; verify against src/Can.h and the Python SDK encoder.
+- From sdk/python run `python -m unittest discover -s tests` and `python examples/control.py --help` after installation. Keep bench observations separate from mocked tests. Full source includes both SDK instructions; standalone SDKs contain their own local instructions.

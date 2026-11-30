@@ -7,7 +7,7 @@ Lyo-D42 是基于 ESP32-S3 的双步进差速移动底盘，提供网页驾驶�
 **固件 1.0.0** · **最高速度 0.50 m/s** · **减速比 3.7**
 
 
-上位机开发优先从 [直接 JSON 例程](examples/python/README.zh-CN.md) 开始：USB CDC 只需 pyserial，本地 WS 使用标准库，均无需底盘 SDK。
+第一次验机请看[手机 AP 首测](docs/lyo-wiki/zh/quickstart.md)，局域网测试见[STA 设置](docs/lyo-wiki/zh/wifi.md)。标准上位机通过 [USB](docs/lyo-wiki/zh/usb-cdc.md) 或 [CAN](docs/lyo-wiki/zh/can.md) 有线控制；[客户指南](docs/lyo-wiki/zh/index.md)也提供树莓派接线和 [AI 辅助开发](docs/lyo-wiki/zh/ai.md)。
 
 ## 功能
 
