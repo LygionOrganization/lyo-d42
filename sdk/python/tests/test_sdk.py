@@ -127,10 +127,16 @@ class Tests(unittest.TestCase):
                 self.data = bytearray(b'noise\n{"rid":99,"ok":true}\n{"rid":42,"ok":true}\n')
             def write(self, data):
                 return len(data)
-            def read(self, _):
-                return bytes([self.data.pop(0)]) if self.data else b""
+            @property
+            def in_waiting(self):
+                return min(17, len(self.data))
+            def read(self, count):
+                data = self.data[:count]
+                del self.data[:count]
+                return bytes(data)
         t = SerialTransport.__new__(SerialTransport)
         t.port = Port()
+        t._pending = b""
         self.assertTrue(t.exchange({"T": 808, "rid": 42}, .1)["ok"])
 
     def test_standard_can_boundaries(self):

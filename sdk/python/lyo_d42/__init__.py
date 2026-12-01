@@ -14,6 +14,16 @@ class DeviceError(RuntimeError):
     pass
 
 
+class CanReplyTimeout(TimeoutError):
+    """A deadline expired before all matching CAN frames arrived."""
+
+    def __init__(self, command, node, seq, ack, parts):
+        self.received = ack or bool(parts)
+        detail = f", data frames={len(parts)}/3" if command in (740, 808) else ""
+        super().__init__(f"CAN reply incomplete (T{command}, node={node}, seq={seq}, "
+                         f"ACK={ack}{detail}); no command was retried")
+
+
 def finite(value, low, high, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
         raise ValueError(f"{name} must be finite and within {low}..{high}")
@@ -38,6 +48,7 @@ class SerialTransport:
     def __init__(self, port, baudrate=115200, uart=False):
         import serial
         self.port = serial.Serial(port, baudrate, timeout=0.05, write_timeout=0.5)
+        self._pending = b""
         if uart:
             # Enable UART replies; this setting is volatile and leaves USB replies on.
             self.send({"T": 604, "echo": 0, "uart": 1, "usb": 1})
@@ -53,21 +64,26 @@ class SerialTransport:
         buffer = bytearray()
         dropping = False
         while time.monotonic() < end:
-            byte = self.port.read(1)
-            if byte == b"\n":
-                try:
-                    result = json.loads(buffer) if not dropping else None
-                except (ValueError, UnicodeError):
-                    result = None
-                buffer.clear()
-                dropping = False
-                if isinstance(result, dict) and result.get("rid") == command["rid"]:
-                    return checked(result)
-            elif byte and not dropping:
-                buffer.extend(byte)
-                if len(buffer) > 8192:
+            # Drain available CDC bytes together. Waiting for a whole chunk would
+            # delay short replies, so block for only one byte when the port is empty.
+            chunk = self._pending or self.port.read(max(1, min(self.port.in_waiting, 4096)))
+            self._pending = b""
+            for index, byte in enumerate(chunk):
+                if byte == 10:
+                    try:
+                        result = json.loads(buffer) if not dropping else None
+                    except (ValueError, UnicodeError):
+                        result = None
                     buffer.clear()
-                    dropping = True
+                    dropping = False
+                    if isinstance(result, dict) and result.get("rid") == command["rid"]:
+                        self._pending = chunk[index + 1:]
+                        return checked(result)
+                elif not dropping:
+                    buffer.append(byte)
+                    if len(buffer) > 8192:
+                        buffer.clear()
+                        dropping = True
         raise TimeoutError("Serial reply timed out; inspect state before retrying")
 
     def close(self):
@@ -251,6 +267,9 @@ class CanTransport:
         identifier, data = can_encode(command, self.node)
         self.bus.send(can.Message(arbitration_id=identifier, is_extended_id=False, data=data), timeout=.5)
 
+    def _receive(self, timeout):
+        return self.bus.recv(timeout)
+
     def exchange(self, command, timeout):
         _, encoded = can_encode(command, self.node)
         self.send(command)
@@ -260,7 +279,7 @@ class CanTransport:
         end = time.monotonic() + timeout
         ack, parts = False, {}
         while time.monotonic() < end:
-            frame = self.bus.recv(max(0, end - time.monotonic()))
+            frame = self._receive(max(0, end - time.monotonic()))
             if frame is None:
                 break
             d = frame.data
@@ -290,7 +309,7 @@ class CanTransport:
                         "wheels": [{"id": (42, 41)[i], "valid": bool(a[4+i]), "mps": struct.unpack_from("<h", b, 2+i*2)[0]/1000,
                                     "status": b[6+i], "current_raw": struct.unpack_from("<h", c, 2+i*2)[0],
                                     "current_valid": bool(c[6+i]), **({"voltage": a[6]/10} if i == 0 else {})} for i in range(2)]}
-        raise TimeoutError("CAN reply incomplete; no command was retried")
+        raise CanReplyTimeout(command["T"], self.node, seq, ack, parts)
 
     def close(self):
         self.bus.shutdown()

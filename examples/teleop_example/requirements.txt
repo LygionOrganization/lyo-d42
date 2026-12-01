@@ -1,0 +1,4 @@
+aiohttp>=3.12.14,<4
+aiortc>=1.14,<2
+# setup.sh uses Raspberry Pi OS's python3-opencv. On other systems also install opencv-python-headless.
+# Install the repository's SDK with: python -m pip install ../../sdk/python[serial,can]
