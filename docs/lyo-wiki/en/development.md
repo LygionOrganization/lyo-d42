@@ -15,20 +15,20 @@ The build produces `.pio/build/esp32-s3-devkitc-1-n8r8/firmware.bin`. Host C++ t
 
 ## Restore the production firmware {#restore-firmware}
 
-1. If the current firmware is accessible, export startup settings and back up missions. Fully extract the [Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip).
-2. Disconnect drive power and connect the controller's Type-C UART port. Close serial monitors and run `Start_Download_Tool.bat`. After package verification, select the detected COM port.
-3. Use normal update mode and wait for the success message. With the same partition layout, normal updates preserve `boot.mission` and user missions. Select factory reset only when you intend to erase all flash data.
+1. Download the [Windows firmware tool (EXE)](assets/Lyo-D42-Download-Tool.exe) and double-click it. Wait for the verification message. You can copy this one file to another workstation.
+2. If the current firmware is accessible, export your startup settings and back up your missions. Disconnect drive power and connect the USB data cable to the Type-C port marked UART. Close serial monitors, click Refresh ports, and select the new COM port.
+3. Keep the default settings, click Start flashing, and wait for the success message before unplugging the cable. With the same partition layout, normal updates preserve `boot.mission` and user missions. Select factory reset only when you intend to erase all flash data.
 4. Restart the chassis and check `/api/info` for the product and version. Read status, then test starting and stopping with the wheels raised. If the tool cannot connect, hold BOOT, tap RESET, release BOOT, and select the newly detected port.
 
 ### Verify the Windows downloader and firmware files {#verify-firmware}
 
-The downloader is portable. Keep the `.exe`, `_internal/`, and `bin/` directories together. It defaults to 115200 baud. If your connection is stable, you can choose 460800 or 921600. The following command checks local files and writes `verify.json` from the extracted downloader directory:
+The EXE includes the firmware and runtime libraries. It defaults to 115200 baud. If your connection is stable, you can choose 460800 or 921600. The following command checks local files and writes `verify.json` from the directory containing the EXE:
 
 ```powershell
 .\Lyo-D42-Download-Tool.exe --verify --report verify.json
 ```
 
-You can also run `Verify_Package.ps1` from the extracted directory. SHA256 checks file integrity. For manual flashing, check the offset manifest in the firmware package. The released firmware uses these addresses:
+If you use the [ZIP bundle](assets/Lyo-D42-1.0.0-download-tool-windows.zip), you can also run its `Verify_Package.ps1`. SHA256 checks file integrity. For manual flashing, check the offset manifest in the firmware package. The released firmware uses these addresses:
 
 | Image | Address |
 | --- | --- |

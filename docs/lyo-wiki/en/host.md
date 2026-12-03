@@ -20,7 +20,7 @@ For your first connection, download the [Python SDK](assets/Lyo-D42-1.0.0-python
 | Try a host application | Extract the [examples](assets/lyo-d42-examples.zip) and choose a [walkthrough](examples.md). For a live camera feed and browser controls, follow the [visual control example](teleop-example.md). |
 | Ask AI to troubleshoot or modify the firmware | Extract the [full source](assets/Lyo-D42-1.0.0-source.zip) and open the folder containing `AGENTS.md` and `platformio.ini`. Try a [sample prompt](ai.md). |
 | Write a Rust application | Extract the [Rust SDK](assets/Lyo-D42-1.0.0-rust-sdk.zip) and follow its README to run the status example. |
-| Flash the chassis firmware | On Windows, use the [downloader with firmware included](assets/Lyo-D42-1.0.0-download-tool-windows.zip) and follow the [recovery guide](development.md#restore-firmware). For another flashing tool, download the [firmware images](assets/Lyo-D42-1.0.0-firmware.zip). |
+| Flash the chassis firmware | On Windows, use the [downloader with firmware included](assets/Lyo-D42-Download-Tool.exe) and follow the [recovery guide](development.md#restore-firmware). For another flashing tool, download the [firmware images](assets/Lyo-D42-1.0.0-firmware.zip). |
 
 Release the web joystick and exit other driving programs before controlling the chassis.
 

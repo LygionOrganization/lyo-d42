@@ -4,7 +4,7 @@ The version and software release status are recorded in release.json. Applicatio
 
 1. Synchronize firmware version, SDK metadata, JSON documentation and wiki source pages. Run python tools/embed_web.py, host tests, browser tests, Python SDK tests and Rust cargo test --locked --offline --all-targets. Run pio run after the last firmware source change.
 2. On Windows, create .pio/flasher-build with Python 3.14 (Tk required). Install tools/download_tool/requirements-build.txt in that isolated environment. Run its Python interpreter on tools/package_download_tool.py. This builds a portable executable with esptool and performs frozen runtime verification; it never opens a serial port.
-3. Update docs/RELEASE_VALIDATION.md with actual results and remaining hardware limitations. Run python tools/package_release.py. Five ZIPs and manifest.json / SHA256SUMS.txt are produced under .pio/releases/1.0.0. Inspect all hashes and ZIP contents. Retain project and dependency notices.
+3. Update docs/RELEASE_VALIDATION.md with actual results and remaining hardware limitations. Run python tools/package_release.py. The standalone Lyo-D42-Download-Tool.exe, five ZIPs and manifest.json / SHA256SUMS.txt are produced under .pio/releases/1.0.0. Inspect all hashes and ZIP contents. Retain project and dependency notices.
 4. Run tools/sync_lyo_wiki.py --wiki PATH to copy current pages and artifacts to an existing local wiki checkout. It does not deploy. Preserve unrelated local changes.
 5. Flashing devices, uploading package registries, GitHub releases and remote wiki deployment remain separate explicit actions.
 

@@ -82,7 +82,7 @@ pio run
 
 修改网页源文件后先重新生成嵌入页面。发行包使用 `python tools/package_download_tool.py` 和 `python tools/package_release.py` 构建，包含固件、源码、Windows 下载工具、两个 SDK 及 SHA256 校验清单。
 
-Windows 下载工具完整解压后运行 `Start_Download_Tool.bat`，无需安装 Python。工具校验镜像并由用户选择端口、启动烧录。分区一致时普通更新保留配置，恢复出厂选项擦除全部 Flash。[下载工具说明](tools/download_tool/README.zh-CN.md)。独立应用镜像 `firmware.bin` 的写入地址为 **0x10000**。
+下载 [Windows 工具](https://wiki.lygion.ai/reference/robots/lyo-d42/assets/Lyo-D42-Download-Tool.exe)，双击 EXE，无需安装 Python。工具校验镜像并由用户选择端口、启动烧录。分区一致时普通更新保留配置，恢复出厂选项擦除全部 Flash。[下载工具说明](tools/download_tool/README.zh-CN.md)。独立应用镜像 `firmware.bin` 的写入地址为 **0x10000**。
 
 ## 许可
 

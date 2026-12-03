@@ -26,7 +26,7 @@ Raw stepper debugging is separate from chassis control; explicitly disable debug
 
 ## Firmware download tool
 
-[Portable Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip), no Python required. Fully extract it, launch `Start_Download_Tool.bat`, choose the port, and start flashing explicitly. Normal updates preserve mission settings. Factory reset erases all flash. Use the four matching images and follow the [image offsets](development.md#verify-firmware).
+Download the [Windows firmware tool](assets/Lyo-D42-Download-Tool.exe), double-click the EXE, choose the port, and start flashing explicitly. Normal updates preserve mission settings. Factory reset erases all flash. Use the four matching images and follow the [image offsets](development.md#verify-firmware).
 
 ## ESP-NOW messages and commands
 

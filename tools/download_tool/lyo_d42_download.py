@@ -13,7 +13,9 @@ from flasher_core import verify_package, flash_arguments
 
 
 def package_root():
-    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / "payload"
+    return Path(__file__).resolve().parent
 
 
 def cli():

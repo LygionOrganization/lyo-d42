@@ -135,4 +135,4 @@ License and copyright notices are provided in [LICENSE](LICENSE), [LICENSE-AGPL]
 
 ## Windows firmware download tool
 
-Use the 1.0.0 download-tool ZIP from the release folder. Fully extract it and run `Start_Download_Tool.bat`. No Python installation is required. It verifies the package, requires explicit COM selection and never flashes automatically. Four images include OTA initialization; normal updates preserve mission settings when partition layouts match. Factory reset is an explicit erase-all option. See [tool instructions](tools/download_tool/README.md).
+Download the [Windows tool](https://lygionorganization.github.io/lygion-wiki/en/reference/robots/lyo-d42/assets/Lyo-D42-Download-Tool.exe) and double-click the EXE. No Python installation is required. It verifies the package, requires explicit COM selection and never flashes automatically. Four images include OTA initialization; normal updates preserve mission settings when partition layouts match. Factory reset is an explicit erase-all option. See [tool instructions](tools/download_tool/README.md).

@@ -45,10 +45,16 @@ def main():
     if not (ROOT / "sdk/rust/Cargo.lock").exists():
         raise SystemExit("Validate the Rust SDK and generate Cargo.lock before packaging.")
     offsets = {"bootloader.bin": "0x0", "partitions.bin": "0x8000", "boot_app0.bin": "0xE000", "firmware.bin": "0x10000"}
-    tool_root = ROOT / ".pio/flasher-dist/Lyo-D42-Download-Tool"
+    tool_root = ROOT / ".pio/flasher-payload"
     tool_zip = OUT / f"Lyo-D42-{VERSION}-download-tool-windows.zip"
     tool_manifest = json.loads((tool_root / "manifest.json").read_text(encoding="utf-8"))
     if not tool_zip.is_file():raise SystemExit("Run tools/package_download_tool.py first")
+    standalone = OUT / "Lyo-D42-Download-Tool.exe"
+    with zipfile.ZipFile(tool_zip) as bundle:
+        if json.loads(bundle.read("embedded-manifest.json")) != tool_manifest:
+            raise SystemExit("Rebuild the Windows downloader with the current firmware")
+        if hashlib.sha256(bundle.read(standalone.name)).hexdigest() != digest(standalone):
+            raise SystemExit("Windows ZIP and standalone executable differ")
     for name, expected in tool_manifest["source_files"].items():
         if digest(ROOT/name)!=expected:raise SystemExit("Download tool is stale: "+name)
     for p in inputs:
@@ -98,6 +104,7 @@ Retain individual library notices from the matching source distribution.
         or p.name in excluded_docs or p.name in excluded_tools)]
     artifacts["source"] = archive("source", paths, ROOT, "Lyo-D42/")
     manifest["artifacts"] = {f"Lyo-D42-{VERSION}-{k}.zip": v for k, v in artifacts.items()}
+    manifest["artifacts"][standalone.name] = {"bytes": standalone.stat().st_size, "sha256": digest(standalone)}
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     sums = [f"{v['sha256']}  {name}" for name, v in manifest["artifacts"].items()]
     sums.append(f"{digest(OUT / 'manifest.json')}  manifest.json")

@@ -24,6 +24,6 @@
 | 跟着案例做上位机程序 | 下载[例程包](assets/lyo-d42-examples.zip)，解压后按[例程指南](examples.md)选择示例。想用浏览器看画面、开底盘，可直接跟做[上位机实时视觉控制完整案例](teleop-example.md)。 |
 | 请 AI 帮我排错，或修改底盘固件 | 下载[完整源码](assets/Lyo-D42-1.0.0-source.zip)，在开发工具里打开含 `AGENTS.md` 和 `platformio.ini` 的文件夹。[AI 提问示例](ai.md) |
 | 用 Rust 写控制程序 | 下载 [Rust SDK](assets/Lyo-D42-1.0.0-rust-sdk.zip)，解压后按包内 README 运行状态查询示例。 |
-| 重新刷写底盘固件 | Windows 用户下载[自带固件的下载工具](assets/Lyo-D42-1.0.0-download-tool-windows.zip)，按[固件恢复步骤](development.md#restore-firmware)操作。使用其他刷写工具时，下载[固件镜像](assets/Lyo-D42-1.0.0-firmware.zip)。 |
+| 重新刷写底盘固件 | Windows 用户下载[自带固件的下载工具](assets/Lyo-D42-Download-Tool.exe)，按[固件恢复步骤](development.md#restore-firmware)操作。使用其他刷写工具时，下载[固件镜像](assets/Lyo-D42-1.0.0-firmware.zip)。 |
 
 开始控制底盘前，先松开网页摇杆并退出其他驾驶程序。

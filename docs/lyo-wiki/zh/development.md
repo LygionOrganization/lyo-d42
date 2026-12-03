@@ -18,20 +18,20 @@ pio run --target upload --upload-port COM7
 
 ## 恢复产品固件 {#restore-firmware}
 
-1. 在能访问原固件时先导出启动配置并备份任务。下载并完整解压 [Windows 下载工具](assets/Lyo-D42-1.0.0-download-tool-windows.zip)。解压后应出现 `Start_Download_Tool.bat` 和 `bin/`。
-2. 断开动力供电，通过 Type-C UART 接控制板。关闭占用串口的软件，运行 `Start_Download_Tool.bat`。工具应显示校验结果，随后选择系统识别的 COM 端口。
-3. 使用默认更新模式，等待工具报告烧录成功。相同分区布局下可保留 `boot.mission` 和用户任务。工具的恢复出厂设置会擦除整个 Flash，只在确实要清空数据时选择。
+1. 下载 [Windows 固件下载工具（EXE）](assets/Lyo-D42-Download-Tool.exe)，双击打开。看到“校验通过”后即可接板。工位之间只需复制这一个文件。
+2. 如需保留任务，先从原固件导出启动配置并备份任务。断开动力供电，用数据线连接标有 UART 的 Type-C 口。关闭占用串口的软件，点击“刷新端口”，选中刚出现的 COM 口。
+3. 保持默认设置，点击“开始烧录”，等到工具提示“烧录成功”再拔线。相同分区布局下可保留 `boot.mission` 和用户任务。工具的恢复出厂设置会擦除整个 Flash，只在确实要清空数据时选择。
 4. 重启底盘，确认 `/api/info` 显示正确的产品名和版本。先查询状态，再架空测试启停。若工具无法连接，按住 BOOT，按一下 RESET，再松开 BOOT，并重新选择系统枚举的端口。
 
 ### 校验 Windows 下载工具与固件包 {#verify-firmware}
 
-Windows 下载工具解压即用。保持 `.exe`、`_internal/` 和 `bin/` 的目录结构。默认串口速率为 115200，连接稳定时可在工具内选择 460800 或 921600。以下命令在下载工具目录执行，只校验本地文件并生成 `verify.json`：
+固件和运行库已包含在 EXE 中。默认串口速率为 115200，连接稳定时可在工具内选择 460800 或 921600。以下命令在下载工具目录执行，只校验本地文件并生成 `verify.json`：
 
 ```powershell
 .\Lyo-D42-Download-Tool.exe --verify --report verify.json
 ```
 
-也可运行包内 `Verify_Package.ps1`。SHA256 用于校验文件完整性。手工烧录时核对固件包的偏移清单。发布版使用下列地址：
+使用 [ZIP 工具包](assets/Lyo-D42-1.0.0-download-tool-windows.zip)时，也可运行包内的 `Verify_Package.ps1`。SHA256 用于校验文件完整性。手工烧录时核对固件包的偏移清单。发布版使用下列地址：
 
 | 镜像 | 地址 |
 | --- | --- |
