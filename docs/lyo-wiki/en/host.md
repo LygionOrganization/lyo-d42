@@ -1,6 +1,28 @@
 # Develop on a host computer
 
-Use the chassis Type-C USB port if you have a USB data cable. If your host already has CAN, follow the [CAN guide](can.md). Verify a reply before running a motion example. The [host examples](examples.md) list the required dependencies, commands, and expected results.
+Connect a USB data cable to the chassis port labeled **USB** and follow the [USB guide](usb-cdc.md). If your host has CAN, connect it to the CAN 2+2 port and follow the [CAN guide](can.md). For help writing or debugging a program, see the [AI development guide](ai.md).
+
+| What do you want to do? | Start here |
+| --- | --- |
+| Control the chassis from a computer or host USB port | [Read status and test motion over USB](usb-cdc.md) |
+| Verify a chassis reply over SocketCAN | [Control the chassis over CAN](can.md) |
+| Drive with a live USB camera feed | [Run teleop_example over USB CDC or CAN](teleop-example.md) |
+| Build your own browser controls | [Use AI to build a local web interface](ai.md#local-gui) |
+| Start a Python script or resolve an import error | [Install and use the Python library](python-libraries.md) |
+| Build frames or use another language | [JSON interface](api.md) · [CAN frame reference](can.md#can-frame-reference) |
+
+## Which download do I need? {#downloads}
+
+For your first connection, download the [Python SDK](assets/Lyo-D42-1.0.0-python-sdk.zip). Extract it and follow the [USB guide](usb-cdc.md) to find your port and read wheel status. For a CAN connection, start with [wiring and checking for a reply](can.md).
+
+| I want to… | Download and next step |
+| --- | --- |
+| Try a host application | Extract the [examples](assets/lyo-d42-examples.zip) and choose a [walkthrough](examples.md). For a live camera feed and browser controls, follow the [visual control example](teleop-example.md). |
+| Ask AI to troubleshoot or modify the firmware | Extract the [full source](assets/Lyo-D42-1.0.0-source.zip) and open the folder containing `AGENTS.md` and `platformio.ini`. Try a [sample prompt](ai.md). |
+| Write a Rust application | Extract the [Rust SDK](assets/Lyo-D42-1.0.0-rust-sdk.zip) and follow its README to run the status example. |
+| Flash the chassis firmware | On Windows, use the [downloader with firmware included](assets/Lyo-D42-1.0.0-download-tool-windows.zip) and follow the [recovery guide](development.md#restore-firmware). For another flashing tool, download the [firmware images](assets/Lyo-D42-1.0.0-firmware.zip). |
+
+Release the web joystick and exit other driving programs before controlling the chassis.
 
 ## Start with JSON, without an SDK
 
@@ -65,23 +87,6 @@ Peripheral CAN frames can also be sent using JSON: `{"T":501,"id":291,"ext":fals
 The host sends JSON to the chassis over USB CDC. The chassis handles the peripheral bus protocol and returns feedback over USB. For an external STS/SMS servo, read position with `{"T":15,"id":3}` or assign a new ID with `{"T":13,"old_id":3,"new_id":4,"reliable":true}`. Check that the old ID is unique and the new ID is unused. After confirmation, query ID 4 or send it a T11 position target. Avoid chassis wheel IDs 41 and 42 and broadcast addresses when writing to peripherals.
 
 The [peripheral JSON example](json-examples.md#peripherals) includes commands for reading position, changing an ID, and sending a position target. It shows what to check in each reply. Choose commands for other devices in the [JSON reference](json-reference.md).
-
-## Optional Python / Rust SDKs
-
-Use the SDKs below when you want high-level methods or CAN adapter support. They are not required for the direct JSON examples.
-
-## Downloads
-
-- [Current examples and SDKs](assets/lyo-d42-examples.zip) for USB CDC, WebSocket, Linux SocketCAN, peripheral JSON, ESP-NOW, and Arduino
-- [Released firmware source, SDKs, and original examples](assets/Lyo-D42-1.0.0-source.zip). Use the current examples archive above for `examples/python/linux_spi_can/`.
-- [Python SDK](assets/Lyo-D42-1.0.0-python-sdk.zip)
-- [Rust SDK](assets/Lyo-D42-1.0.0-rust-sdk.zip)
-- [Portable Windows downloader](assets/Lyo-D42-1.0.0-download-tool-windows.zip)
-- [Firmware](assets/Lyo-D42-1.0.0-firmware.zip)
-- [Build and SHA256 manifest](assets/manifest.json)
-- [SHA256SUMS](assets/SHA256SUMS.txt)
-
-See the [release validation scope](development.md#validation-scope) for the software checks and hardware checks. [Firmware recovery](development.md#restore-firmware) lists the image offsets and the downloader verification command.
 
 ## Start with state queries
 

@@ -7,9 +7,7 @@
   "max_speed_mps": 0.5,
   "hardware_checks": {
     "speed_0_50_mps": {
-      "status": "passed",
-      "reported_by": "product owner",
-      "date": "2026-11-17"
+      "status": "pending"
     }
   }
 }

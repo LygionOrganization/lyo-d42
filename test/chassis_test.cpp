@@ -72,7 +72,7 @@ int main(){
    JsonDocument in,out;in["T"]=804;in["v"]=.05;in["w"]=0;in["_web"]=old;web.handle(in,out,testClock);assert(out["ok"]==false&&!web.enabled_);
  }
 
- assert(std::abs(lyo_d42::stepsPerMeter-54620.1311944)<0.0001);
+ assert(std::abs(lyo_d42::stepsPerMeter-54767.7531706)<0.0001);
  assert(lyo_d42::speedRegister(lyo_d42::rpmToMps(60))==237);
  assert(lyo_d42::lightDuty(0,.7)==0&&lyo_d42::lightDuty(.0001,.7)>=716&&lyo_d42::lightDuty(1,.7)==1023);
  double l=.2,r=.1;lyo_d42::limit(l,r,.1);assert(l==.1&&r==.05);
@@ -167,7 +167,7 @@ int main(){
  poll(config,999);assert(config.enabled_);
  assert(command(config,"{\"T\":810}"));poll(config,999);assert(config.enabled_);
  assert(command(config,"{\"T\":808}"));poll(config,1);assert(!config.enabled_);
- assert(lyo_d42::speedRegister(10)==546&&lyo_d42::speedRegister(-10)==-546);
+ assert(lyo_d42::speedRegister(10)==547&&lyo_d42::speedRegister(-10)==-547);
  assert(std::abs(lyo_d42::maxSpeed-0.50)<0.0001);
 
  const int readsBeforeIdle=fake::currentReads;
@@ -217,10 +217,10 @@ int main(){
  assert(!command(ramp,"{\"T\":809,\"max_speed\":0.501}"));
  // The default is 0.50 m/s; lower saved limits still bound quantization.
  { LyoD42 fast;fast.begin();fast.setSettingsPersistence([](const JsonDocument&){return true;});assert(fast.maxSpeed_==.50);assert(command(fast,"{\"T\":809,\"max_speed\":0.45}"));
-   assert(lyo_d42::speedRegister(.5,.45)==491&&lyo_d42::speedRegister(-.5,.45)==-491);
-   assert(command(fast,"{\"T\":804,\"v\":0.5,\"w\":0}"));assert(std::abs(fast.left_-.45)<1e-6&&fake::speed[0]==491&&fake::speed[1]==-491);
+   assert(lyo_d42::speedRegister(.5,.45)==492&&lyo_d42::speedRegister(-.5,.45)==-492);
+   assert(command(fast,"{\"T\":804,\"v\":0.5,\"w\":0}"));assert(std::abs(fast.left_-.45)<1e-6&&fake::speed[0]==492&&fake::speed[1]==-492);
    command(fast,"{\"T\":800}");assert(command(fast,"{\"T\":809,\"max_speed\":0.5}"));
-   assert(command(fast,"{\"T\":804,\"v\":0.5,\"w\":0}"));assert(fast.left_==.5&&fast.right_==.5&&fake::speed[0]==546&&fake::speed[1]==-546);
+   assert(command(fast,"{\"T\":804,\"v\":0.5,\"w\":0}"));assert(fast.left_==.5&&fast.right_==.5&&fake::speed[0]==547&&fake::speed[1]==-547);
    command(fast,"{\"T\":800}");assert(command(fast,"{\"T\":805,\"distance\":0.1,\"speed\":0.5}"));
    assert(fast.moveSpeed_==.5);command(fast,"{\"T\":800}");
    assert(command(fast,"{\"T\":806,\"degrees\":90,\"speed\":0.5}"));command(fast,"{\"T\":800}");

@@ -54,7 +54,7 @@ Application firmware.bin belongs at0x10000, not0x0. Record saved settings before
 
 ## Release validation scope {#validation-scope}
 
-The 1.0.0 release records hardware operation at 0.50 m/s. Check load capacity, hill holding, thermal behavior, stopping distance, and floor odometry in your intended application. The host regression tests, firmware build, and archive checks cover software behavior and file integrity.
+With the production 3.71:1 gearbox, the firmware uses about 54,767.75 microsteps per meter and a speed register unit of 50 microsteps/s. Verify actual wheel speed on the chassis. Check load capacity, hill holding, thermal behavior, stopping distance, and floor odometry in your intended application. The host regression tests, firmware build, and archive checks cover software behavior and file integrity.
 
 
 For the final release, run tools/package_download_tool.py before tools/package_release.py to prepare the portable Windows runtime and five archives. See docs/RELEASING.md for the isolated build environment. Application settings are stored in boot.mission.

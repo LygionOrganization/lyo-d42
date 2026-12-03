@@ -5,7 +5,7 @@
 namespace lyo_d42 {
 constexpr uint8_t wheelIds[2]={42,41}; // Logical left, right; physical bus addresses.
 constexpr double pi=3.14159265358979323846;
-constexpr double track=0.159, diameter=0.069, gear=3.7;
+constexpr double track=0.159, diameter=0.069, gear=3.71;
 constexpr double stepsPerMeter=3200*gear/(pi*diameter);
 constexpr double speedUnit=50; // driver register: 50 microsteps/s
 constexpr double defaultSpeed=0.50;

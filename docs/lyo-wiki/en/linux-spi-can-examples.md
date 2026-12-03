@@ -1,6 +1,6 @@
 # Run the Linux SPI CAN examples
 
-Use a Linux host with SocketCAN, Python 3.10 or later, and a Lyo-D42 connected to the CAN bus. For a Raspberry Pi with a Waveshare HAT+, [identify the channel by SPI address](pi-can.md). For other adapters, follow the [CAN guide](can.md) to verify the interface and a reply.
+Use a Linux host with SocketCAN, Python 3.10 or later, and a Lyo-D42 connected to the CAN bus. For a Raspberry Pi with a Waveshare HAT+, [identify the channel by SPI address](teleop-example.md#raspberry-pi-can). For other adapters, follow the [CAN guide](can.md) to verify the interface and a reply.
 
 ## Install the SDK and read status {#setup}
 
@@ -127,7 +127,7 @@ To stop the request from running on later host boots, run `sudo systemctl disabl
 
 | Symptom | What to check |
 | --- | --- |
-| `can1` or `spi1.1` is missing | Run `ip -brief link` and [check the SPI device path](pi-can.md) |
+| `can1` or `spi1.1` is missing | Run `ip -brief link` and [check the SPI device path](teleop-example.md#raspberry-pi-can) |
 | Status times out | Look for a chassis reply in `candump`. Check the physical channel, chassis power, CAN selector, termination, node, and bitrate |
 | Status works but the IMU query times out | Read base feedback with `--status-only`. Check the IMU and use the [CAN frame reference](can-reference.md) to verify the op14 reply |
 | The spotlight setting is unexpected | Check the node ID and the brightness range of 0 to 1. Compare the op7 acknowledgement and `led` in the op8 status reply |

@@ -1,4 +1,4 @@
-# USB CDC and UART host control
+# Read status and control the chassis over USB
 
 Use a computer, a USB data cable, and a chassis with its battery connected. Start with a read-only query. See [USB CDC and WebSocket examples](json-examples.md) for direct JSON commands, feedback, and opt-in motion.
 

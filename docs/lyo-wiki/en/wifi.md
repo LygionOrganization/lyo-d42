@@ -7,6 +7,12 @@ Keep a phone on the chassis access point for setup. You need a 2.4 GHz network a
 3. Join the chassis access point again. Look for the STA address on the settings page or in the `sta_ip` field at `/api/info`. A detected STA address confirms that the router assigned an IP.
 4. From a computer on the same accessible network, open `http://<STA IP>/`. Check that live wheel feedback appears. If STA does not connect, verify the 2.4 GHz SSID and password from the access point. If an IP is shown but the page is unreachable, look for guest network or client isolation.
 
+![Wi-Fi settings with the STA address assigned by the router](figures/wifi.png)
+
+The network name and addresses in the screenshot are examples. Use the AP address while connected to the chassis hotspot and the assigned STA address when connected through the router.
+
+If the router connection fails, reconnect your phone to the chassis hotspot and open Wi-Fi settings. Check the 2.4 GHz network name, capitalization, and password. Save any corrections and restart the stationary chassis. It only tries to join the router at startup.
+
 ## Radio startup and temporary shutdown
 
 Radio initialization runs independently of USB CDC and CAN. The under-30-second startup target still needs a hardware timing check.

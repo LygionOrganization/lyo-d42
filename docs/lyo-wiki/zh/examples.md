@@ -7,6 +7,7 @@
 | 想做什么 | 运行指南 |
 | --- | --- |
 | 用 USB 或局域网写自己的 JSON 指令 | [USB CDC 和 WebSocket 例程](json-examples.md) |
+| 看实时摄像头画面，用浏览器遥控底盘 | [teleop_example（USB CDC 或 CAN）](teleop-example.md) |
 | 在树莓派或 Linux 上通过 CAN 读反馈、调灯、试车或临时关闭无线 | [Linux SPI CAN 例程](linux-spi-can-examples.md) |
 | 从 Python 或 Rust 调用底盘接口 | [SDK 安装和运行](#sdk-examples) |
 | 新建自己的 `.py` 文件或排查导入失败 | [安装和使用 Python 库](python-libraries.md) |

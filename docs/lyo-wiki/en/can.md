@@ -1,6 +1,6 @@
 # Read status and test motion over CAN
 
-Use a Linux host with a supported SocketCAN interface. Verify a reply before enabling motion. To identify the interface connected to a dual-channel HAT+, see [Raspberry Pi setup](pi-can.md).
+Use a Linux host with a supported SocketCAN interface. Verify a reply before enabling motion. To identify the interface connected to a dual-channel HAT+, see [Raspberry Pi setup](teleop-example.md#raspberry-pi-can).
 
 ## Sharing CAN 2.0A with peripherals
 

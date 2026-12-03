@@ -1,7 +1,33 @@
-# Lyo-D42 contributor instructions
+# Working with Lyo-D42
+
+## Start here when answering an owner
+
+Respond in the owner's language. Open the extracted folder containing this file and `platformio.ini`. Identify the goal first: explaining the chassis, diagnosing a connection, extending a host application, or changing the controller firmware. Most host applications can use the existing firmware. Read the matching source and give commands relative to a named working directory. Substitute the owner's actual port or interface.
+
+| Question or change | Read first |
+| --- | --- |
+| Wiring, power, or mounting | `docs/lyo-wiki/en/hardware.md`, `mechanical.md`, and `pi-can.md` in the same directory. Chinese pages are in `docs/lyo-wiki/zh/`. |
+| USB or CAN connection | Start with `usb-cdc.md` or `can.md` in the owner's wiki language. Check `faq.md` for symptoms. |
+| New host program | Read `sdk/python/AGENTS.md` or `sdk/rust/AGENTS.md` and the corresponding SDK example. The Python entry point is `sdk/python/examples/control.py`. |
+| JSON or CAN protocol | Read `docs/LYO_D42_API.md`. Verify command fields and units against the SDK implementation. Check CAN frame IDs, node, sequence, and payload layout against `src/Can.h`. |
+| Camera and browser controls | Read `docs/lyo-wiki/en/teleop-example.md` (or its Chinese counterpart). Trace the host service in `examples/teleop_example/server.py`, the camera in `camera.py`, and chassis input handling in `chassis.py` in that directory. |
+| Chassis behavior or built-in web UI | Start with `src/LyoD42.cpp`, `include/ChassisMath.h`, and `web/lyo_d42.js`. Check `platformio.ini` and `release.json` for the build target. |
+
+### Diagnose a connection
+
+1. Ask for the OS, connection type, actual port or interface, exact command, and original error if missing. Redact network passwords. For USB, identify the port that appears when the cable is plugged into **USB**. **UART** is the flashing port. For CAN, check the configured chassis node (default 1), 500 kbit/s, and CAN_H/CAN_L wiring. The wheel IDs 42 and 41 are internal motor addresses.
+2. Use the corresponding Python SDK environment. From `sdk/python/`, install `python -m pip install ".[serial]"` for USB or `python -m pip install ".[can]"` for CAN. Use the same Python interpreter for the query.
+3. For USB, run `python examples/control.py usb COM5` with the observed port. For an already configured Linux CAN interface, run `python examples/control.py can can0 --interface socketcan --node 1` with the actual interface and node. Both commands query status. Report the returned readiness, enable state, and validity of each wheel. On timeout check one cause at a time and describe what a confirming observation looks like.
+4. A missing reply leaves the outcome of a motion command unknown. Query state before doing anything else. A successful stop write confirms transmission only. Physical stopping requires fresh feedback or observation.
+
+### Extend an example
+
+Start from the closest working example. Keep a single owner of the transport. A browser application should pass user input to a host service that owns USB CDC or CAN. Keep the service local unless the user needs LAN access. Require explicit drive input, raise both wheels for the first motion test, and keep the speed, acceleration, and duration bounded. On expired input, release, disconnect, or exception, retire queued motion and attempt a stop. After cable loss the saved firmware watchdog determines the timeout. A reconnect starts disarmed.
+
+Report the files changed, exact launch command, expected first read-only response, and checks actually run. For a hardware issue, identify the next observation the owner can make on the device.
 
 ## Scope and invariants
-- This is Lyo-D42 ESP32-S3 chassis firmware. Keep left ID42, right ID41, 69 mm wheels, 159 mm track and the documented reduction ratio unless hardware requirements change.
+- This is Lyo-D42 ESP32-S3 chassis firmware. Keep left ID42, right ID41, 69 mm wheels, 159 mm track and the 3.71:1 reduction ratio unless hardware requirements change.
 - The default and maximum wheel speed is 0.50 m/s. Keep firmware, UI, SDKs and documentation consistent. Preserve saved settings. Register quantization must never exceed the configured cap.
 - No autonomous motion at startup or after a fault. T800 and the firmware watchdog bypass soft stopping. Queries must not renew motion heartbeat.
 - Preserve automatic hill hold versus actual holding as separate states. Disabling hold releases outputs after stopping; confirm torque disable and retry failures.
@@ -22,9 +48,8 @@ Release packaging: python tools/package_release.py; inspect the SHA256 manifest 
 
 Product display name: Lyo-D42. Project identifier: lyo-d42. Application settings use boot.mission exclusively. Do not add NVS settings, migration, or legacy firmware compatibility paths.
 
-## First program for a customer
+## SDK and wiki checks
 
-- Start in `sdk/python` (or the extracted Python SDK root). Read its AGENTS.md, pyproject.toml, examples/control.py and lyo_d42/__init__.py. USB CDC and CAN are the standard host links. Use AP/STA for bench tests or a nearby host when wiring is impractical.
-- Read status before any opt-in movement. Tie motion updates to fresh operator input. On stale input, release or loss of focus, retire the input and attempt a hard stop. Reconnection starts disarmed. See docs/lyo-wiki/zh/ai.md for the local browser → host service → SDK example.
-- Author customer pages in docs/lyo-wiki/zh. The local wiki sync copies pages and illustrations to docs/reference/robots/lyo-d42. Update the Chinese Lyo-D42 navigation in the wiki's mkdocs.yml when adding a page. The public byte layout lives in docs/LYO_D42_API.md; verify against src/Can.h and the Python SDK encoder.
-- From sdk/python run `python -m unittest discover -s tests` and `python examples/control.py --help` after installation. Keep bench observations separate from mocked tests. Full source includes both SDK instructions; standalone SDKs contain their own local instructions.
+From `sdk/python/` with the SDK installed, run `python -m unittest discover -s tests` and `python examples/control.py --help`. From `sdk/rust/`, run `cargo test --locked`. Keep bench observations separate from mock results. A standalone SDK has its own instructions at the root of the extracted package.
+
+Maintain paired pages under `docs/lyo-wiki/zh/` and `docs/lyo-wiki/en/`. Check for edits in the target wiki before running `tools/sync_lyo_wiki.py`, which copies from the project into the wiki. Navigation for both languages lives in the wiki's `mkdocs.yml`.

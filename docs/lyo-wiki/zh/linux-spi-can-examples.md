@@ -1,6 +1,6 @@
 # 运行 Linux SPI CAN 例程
 
-需要支持 SocketCAN 的 Linux 主机、Python 3.10 或更新版本，以及已接入 CAN 总线的 Lyo-D42。树莓派和微雪 HAT+ 用户先按 [SPI 地址识别通道](pi-can.md)。其他适配器按 [CAN 教程](can.md)确认接口和应答。
+需要支持 SocketCAN 的 Linux 主机、Python 3.10 或更新版本，以及已接入 CAN 总线的 Lyo-D42。树莓派和微雪 HAT+ 用户先按 [SPI 地址识别通道](teleop-example.md#raspberry-pi-can)。其他适配器按 [CAN 教程](can.md)确认接口和应答。
 
 ## 安装并读取一次状态 {#setup}
 
@@ -127,7 +127,7 @@
 
 | 现象 | 检查 |
 | --- | --- |
-| 找不到 `can1` 或 `spi1.1` | 看 `ip -brief link` 并按[树莓派通道识别步骤](pi-can.md)检查设备路径 |
+| 找不到 `can1` 或 `spi1.1` | 看 `ip -brief link` 并按[树莓派通道识别步骤](teleop-example.md#raspberry-pi-can)检查设备路径 |
 | 查询超时 | 先从 `candump` 判断有无底盘应答，再核对所接通道、供电、CAN 档、终端、节点号和位速率 |
 | 状态正常，IMU 查询超时 | 用 `--status-only` 读取基础反馈。检查 IMU，并按 [CAN 帧参考](can-reference.md)核对 op14 的应答 |
 | 射灯设置读回异常 | 确认节点号及亮度在 0 到 1 之间。核对 op7 应答和 op8 状态中的 `led` |

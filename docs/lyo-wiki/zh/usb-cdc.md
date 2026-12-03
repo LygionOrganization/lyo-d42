@@ -1,4 +1,4 @@
-# 用 USB 读状态和试车
+# 用 USB 读状态和控制底盘
 
 准备电脑、USB 数据线和配套电池。先用底盘的 Type-C USB 口读取状态，再决定是否运行低速动作。要直接发送 JSON，见 [USB CDC 和 WebSocket 例程](json-examples.md)。
 

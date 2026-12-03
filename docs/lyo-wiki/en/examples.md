@@ -7,6 +7,7 @@ First, verify a reply over [USB](usb-cdc.md), [CAN](can.md), or the [local netwo
 | Goal | Guide |
 | --- | --- |
 | Send JSON over USB or a local network | [USB CDC and WebSocket examples](json-examples.md) |
+| Drive from a browser with live camera video | [teleop_example over USB CDC or CAN](teleop-example.md) |
 | Use Linux or a Raspberry Pi to read CAN feedback, set the spotlight, test motion, or disable chassis wireless | [Linux SPI CAN examples](linux-spi-can-examples.md) |
 | Use the Python or Rust client library | [Install and run the SDKs](#sdk-examples) |
 | Create a `.py` file or troubleshoot an import | [Install and use the Python libraries](python-libraries.md) |

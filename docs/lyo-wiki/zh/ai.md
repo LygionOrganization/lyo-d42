@@ -6,7 +6,7 @@
 
 在已接好线的电脑上，把方括号换成实际值，粘贴下面的话：
 
-> 我用 [Windows / Linux]，通过 [原生 USB CDC / SocketCAN] 连接 Lyo-D42 1.0.0，端口或接口是 [COM5 / /dev/ttyACM0 / can0]，CAN 节点为 [1]。先按下载包的目录结构找到 Python SDK 例程。请列出运行目录和实际命令，只查询状态，并解释 ready、enabled 和两轮 valid。请区分真实回复、模拟数据和超时。
+> 我用 [Windows / Linux]，通过 [原生 USB CDC / SocketCAN] 连接 Lyo-D42，端口或接口是 [COM5 / /dev/ttyACM0 / can0]，CAN 节点为 [1]。先按下载包的目录结构找到 Python SDK 例程。请列出运行目录和实际命令，只查询状态，并解释 ready、enabled 和两轮 valid。请区分真实回复、模拟数据和超时。
 
 ## 2. 状态正常后，前进一秒再停
 

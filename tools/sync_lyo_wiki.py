@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -19,16 +20,19 @@ def copy_examples(wiki):
                "lib/lygion_devs", "lib/RoboCoreSupport")
     allowed = {".py", ".rs", ".ino", ".h", ".cpp", ".properties",
                ".md", ".txt", ".toml", ".lock", ".jsonl"}
-    ignored = {"__pycache__", ".venv", "target", "build", "dist"}
+    ignored = {"__pycache__", ".venv", "venv", "target", "build", "dist"}
     paths = [ROOT / name for name in ("LICENSE", "LICENSE-AGPL", "docs/LYO_D42_API.md",
                                      "docs/LYO_D42_WIFI_EN.md")]
     for folder in folders:
-        for path in (ROOT / folder).rglob("*"):
-            if ignored.intersection(path.relative_to(ROOT).parts) or any(
-                    part.endswith(".egg-info") for part in path.relative_to(ROOT).parts):
-                continue
-            if path.is_file() and (path.suffix in allowed or path.name == "LICENSE"):
-                paths.append(path)
+        for directory, subdirs, filenames in os.walk(ROOT / folder):
+            subdirs[:] = [name for name in subdirs if name not in ignored and not name.endswith(".egg-info")]
+            directory = Path(directory)
+            teleop = directory.is_relative_to(ROOT / "examples/teleop_example")
+            for filename in filenames:
+                path = directory / filename
+                if (path.suffix in allowed or path.name == "LICENSE"
+                        or teleop and path.suffix in {".sh", ".html", ".css", ".js"}):
+                    paths.append(path)
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -37,7 +41,10 @@ def copy_examples(wiki):
             item = zipfile.ZipInfo(f"Lyo-D42-examples/{name}", (2026, 1, 1, 0, 0, 0))
             item.compress_type = zipfile.ZIP_DEFLATED
             item.external_attr = 0o100644 << 16
-            archive.writestr(item, path.read_bytes())
+            data = path.read_bytes()
+            if path.suffix == ".sh":
+                data = data.replace(b"\r\n", b"\n")
+            archive.writestr(item, data)
     contents = buffer.getvalue()
     for prefix in WIKI_PATHS.values():
         target = wiki / prefix / "reference/robots/lyo-d42/assets"

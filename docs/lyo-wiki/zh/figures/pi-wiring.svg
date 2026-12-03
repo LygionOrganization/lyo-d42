@@ -18,6 +18,6 @@
 <text class="sm" x="319" y="109">电源对</text><text class="sm" x="311" y="205">双绞信号对</text>
 <path d="M455 292v44m-7 -9 7 9 7 -9 M635 292v44m-7 -9 7 9 7 -9" fill="none" stroke="#426778" stroke-width="3"/>
 <rect class="port" x="15" y="344" width="690" height="68" rx="11"/>
-<text class="head" x="32" y="386">树莓派 4B</text><text class="lab" x="393" y="384">板载稳压供电</text><text class="lab" x="600" y="384">SPI 通信</text>
+<text class="head" x="32" y="386">树莓派 5</text><text class="lab" x="393" y="384">板载稳压供电</text><text class="lab" x="600" y="384">SPI 通信</text>
 <text class="sm" x="20" y="448">按触点名称核对线束。图中位置只表示电气连接。</text>
 </svg>

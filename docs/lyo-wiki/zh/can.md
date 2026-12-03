@@ -1,6 +1,6 @@
 # 用通用 CAN 接口读状态和试车
 
-准备一台带 SocketCAN 接口的 Linux 主机。先确认能收到底盘应答，再在架空状态下试车。用微雪双通道扩展板时，先按 [SPI 地址识别通道](pi-can.md)。
+准备一台带 SocketCAN 接口的 Linux 主机。先确认能收到底盘应答，再在架空状态下试车。用微雪双通道扩展板时，先按 [SPI 地址识别通道](teleop-example.md#raspberry-pi-can)。
 
 ## 1. 接好一条 CAN 总线
 

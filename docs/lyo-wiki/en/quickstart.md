@@ -1,4 +1,4 @@
-# Quick start and web control
+# Test chassis movement with your phone
 
 Prepare a compatible 5S battery, a phone or laptop, and a stand. The first test uses the chassis access point and a browser.
 

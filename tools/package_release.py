@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))
 VERSION = RELEASE["version"]
 OUT = ROOT / ".pio/releases" / VERSION
-SKIP = {".git", ".pio", ".vscode", "__pycache__", "node_modules", "target", "build", "dist", ".venv"}
+SKIP = {".git", ".pio", ".vscode", "__pycache__", "node_modules", "target", "build", "dist", ".venv", "venv"}
 
 
 def digest(path):

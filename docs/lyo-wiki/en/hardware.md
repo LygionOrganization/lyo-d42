@@ -1,22 +1,68 @@
-# Hardware and wiring
+# Power and interfaces
 
-Before connecting an onboard computer, check the battery's full voltage range. The chassis power contacts expose battery voltage. A 5S pack with cells charged to 4.2 V reaches **21.0 V**. If the computer needs a regulated supply, choose a DC–DC converter for its startup and sustained loads. Verify polarity with power off, then verify the output under load.
+## Choose a chassis battery
+
+Lyo-D42 uses the standard DEWALT slide-on battery interface. Use a genuine or third-party pack with matching dimensions, polarity, and voltage. The chassis takes a 5S lithium-ion pack with a **15–21 V** operating range. Packs that fit the bay can be marked 18 V nominal, commonly in Europe and Australia, or 20 V MAX, commonly in the US. [DEWALT battery and charger manual](https://www.dewalt.com/GLOBALBOM/QU/DCW200B/2/Instruction_Manual/EN/N736731_DCW200.pdf#page=44)
+
+| Supported case | Example models |
+| --- | --- |
+| Slim, single-layer 5-cell pack (5S1P) | DCB201 (1.5 Ah), DCB203 (2.0 Ah) |
+| Standard, two-layer 10-cell pack (5S2P) | DCB200 (3.0 Ah), DCB204 (4.0 Ah), DCB205 (5.0 Ah) |
+
+Check third-party packs against the physical case dimensions. Oversized packs such as DCB206, DCB208, and DCB209, thicker 15-cell packs, and extended 60 V FLEXVOLT packs do not fit the bay.
+
+![Comparison of DEWALT-style slide-on battery cases](assets/BATTERY.webp)
+
+![Rear of the chassis with a slim 5-cell battery](assets/BACK_5S1P.webp)
+![Rear of the chassis with a standard 10-cell battery](assets/BACK_5S2P.webp)
+
+### Purchase and charging examples
+
+- [Third-party Tmall listing](https://detail.tmall.com/item.htm?id=1045270972819). Choose the DEWALT-compatible 10-cell 4.0 Ah or 5-cell 2.0 Ah option.
+- [DEWALT DCB205 on Amazon](https://www.amazon.com/dp/B00KWRM5Z4). Choose the 20V MAX 5 Ah option.
+- [Third-party slide-on pack on Amazon](https://www.amazon.com/dp/B0HGKKDXRW). This pack fits the chassis and supplies the required voltage.
+- [Third-party USB-C rechargeable pack on Taobao](https://item.taobao.com/item.htm?id=945850278960&skuId=6018592118631). Look for the 10-cell DEWALT DCB200 Type-C option labeled `6.0A`.
+
+Supply a charger rated for the battery model you purchase. If the pack has a USB-C charging input, you can use a phone or laptop charger that meets the battery maker's charging protocol and power requirements. Confirm the listing specifications and option before ordering.
+
+## Power equipment mounted on the chassis
+
+The top connector pins marked **+** and **−** supply battery voltage directly. Check the host or DC–DC converter against the full **15–21 V** range. Size the supply for the startup peak and sustained load of the host and its peripherals, then verify it under load.
+
+| Setup | Power | Data |
+| --- | --- | --- |
+| Computer with its own supply | Power the computer separately and fit a chassis battery | Connect a data cable to the native Type-C USB port |
+| Onboard computer with a regulated input | Connect the top power contacts to a suitable DC–DC converter and then to the host's power input | USB CDC or CAN |
+| Onboard computer with a wide-voltage input | Check voltage range, current capacity, and polarity before using its designated wide-voltage input | USB CDC or CAN |
+| Raspberry Pi 5 and Waveshare 2-CH CAN HAT+ | Connect the CAN 2+2 power contacts to the HAT+ wide-voltage input. The HAT+ powers the Pi. | Connect H/L from the same harness to one HAT+ CAN channel. See the [wiring example](teleop-example.md#raspberry-pi-can). |
+
+With both devices off, identify the supply and signal contacts and check the harness for continuity and polarity. Insulate unused power contacts individually when connecting only the data signals. Keep battery positive off the Pi's 5 V/GPIO, USB 5 V, and CAN signal terminals.
+
+## Identify the top interfaces { #top-interfaces }
+
+![Lyo-D42 top TTL, RS485, CAN, UART, and USB CDC ports](assets/TOP_INTERFACES.webp)
+
+| Label | Connector and use |
+| --- | --- |
+| **TTL** | Two 5264-3P connectors. Each carries single-wire TTL and power for bus devices. |
+| **RS485** | XH2.54-4P with RS485 A/B and power. RS485 and TTL share the same UART pins on the control board. |
+| **CAN** | CAN 2+2 with CAN_H / CAN_L and XT30 power contacts. Use it to control the chassis from a host over CAN. |
+| **UART** | Type-C connector for UART0 firmware flashing. |
+| **USB** | Native ESP32-S3 Type-C USB port for USB CDC communication and chassis control. |
+
+Feetech SMS and HLS servos connected over TTL share the bus with the drive wheels. For a longer cable run, connect an `RS485-TTL_Power_Bridge` over RS485 and attach the TTL devices to the bridge. Check each device's supply voltage before connecting it.
+
+After wiring, [read status over USB](usb-cdc.md) or [read status over CAN](can.md). The internal left and right wheel IDs are 42 and 41. A CAN host queries the chassis node, which defaults to 1.
+
+## Control board resources
 
 | Resource | Configuration |
-|---|---|
-| Chassis | 214.5 × 197.6 × 86.5 mm, two top 1020 profiles |
-| Track / wheel diameter | 159 mm / 69 mm |
-| Motor / gearbox | 3,200 steps per motor revolution / ratio 3.7 |
-| Wheels | ID42 left, ID41 right. Positive speed means forward for both |
-| Motor bus | UART1 TX4/RX5 at 1 Mbps. TTL and device RS485 share this port |
-| Host UART | UART0 through Type-C UART at 1 Mbps |
-| Native USB | Type-C USB, USB CDC JSON lines |
-| CAN | TX14/RX13 at 500 kbit/s. Set the physical selector to CAN |
-| OLED | 128 × 32, I²C SDA6/SCL7, address `0x3C` |
-| Light | GPIO21, 20 kHz PWM |
+| --- | --- |
+| Motor bus | UART1, TX4 / RX5, 1 Mbit/s. Shared by TTL and RS485. |
+| Flashing port | UART0 through Type-C UART. |
+| CAN | TX14 / RX13, 500 kbit/s. |
+| OLED | 128 × 32, I²C SDA6 / SCL7, address `0x3C`. |
+| IMU | QMI8658A six-axis accelerometer and gyroscope, I²C SDA6 / SCL7. The driver probes `0x6A` then `0x6B`. |
+| Spotlight | GPIO21, 20 kHz PWM. |
 
-Use a compatible battery and check the connector markings. Matching 5S tool batteries are commonly marked 18 V or 20 V. Lower-voltage 3S operation reduces available torque. Keep the logic voltage within the rating of the attached interface.
-
-TTL uses 5264-3P. RS485 uses XH2.54-4P with A/B and power. The CAN 2+2 connection carries both signals and battery power. Identify each contact before wiring and insulate unused power contacts. Use a CAN controller and transceiver, and terminate each end of the bus. See [Raspberry Pi setup](pi-can.md) for a worked power and CAN example.
-
-Expansion devices need unique IDs1–253 excluding 41/42. Standard operation requires ID42/ID41, not ID30 TTL Node. See [USB/UART](usb-cdc.md) and [CAN wiring](can.md).
+To test the control board's IMU, CAN, or other peripherals, use the [standalone Arduino examples](arduino-examples.md). Have the [firmware recovery package](development.md#restore-firmware) ready before uploading a standalone example.
