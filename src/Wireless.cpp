@@ -76,6 +76,13 @@ String Wireless::getSTAState() { return networkStatus().state; }
 Wireless::NetworkStatus Wireless::networkStatus() {
     std::lock_guard<std::mutex> lock(networkMutex); return cached;
 }
+bool Wireless::tryDisplayStatus(NetworkStatus& out, bool displayedRadioOff, bool radioChangesOnly) {
+    std::unique_lock<std::mutex> lock(networkMutex,std::try_to_lock);
+    if(!lock.owns_lock()) return false;
+    if(radioChangesOnly && (cached.phase=="off")==displayedRadioOff) return false;
+    out=cached;
+    return true;
+}
 bool Wireless::setWifiMode(int mode, String ap, String pass, int, String sta, String password) {
     if(!configQueue) configQueue=xQueueCreate(1,sizeof(WifiConfig));
     if(!configQueue)return false;

@@ -702,24 +702,39 @@ void setup() {
   if(screenCtrl.present()) {
     const BaseType_t displayTask=xTaskCreate([](void*) {
       String previousNetwork;
+      bool displayedRadioOff=false;
       uint32_t refreshed=millis()-60000; // First idle window may display voltage immediately.
       for(;;) {
         vTaskDelay(pdMS_TO_TICKS(250));
         uint32_t now=millis();
-        auto net=wireless.networkStatus();
+        const uint32_t activity=lastControlActivity.load();
+        const bool missionActive=missionRunning.load();
+        Wireless::NetworkStatus net;
+        if(!wireless.tryDisplayStatus(net,displayedRadioOff,missionActive || uint32_t(now-activity)<1000))continue;
         String network=net.ssid+net.ap+net.sta+net.state+net.phase+String(net.channel)+String(net.busy);
-        bool changed=network!=previousNetwork;
-        if((!changed&&!idleDisplayDue(now,refreshed,lastControlActivity.load())) ||
-           uint32_t(now-lastControlActivity.load())<1000 || missionRunning.load())continue;
-        float voltage;
-        if(!chassis.idleDisplaySnapshot(voltage)) continue;
-        const String first="CAN "+String(chassis.canId())+" CH "+String(net.channel);
-        const String battery=(voltage>=0?String(voltage,1)+"V ":"--V ")+net.ssid.substring(0,14);
-        const String ap="AP:"+net.ap;
-        const String sta=net.busy?"WiFi: busy env":!net.sta.isEmpty()?"STA:"+net.sta:"STA:"+net.state+" "+net.phase;
+        const bool radioOff=net.phase=="off";
+        const bool radioChanged=radioOff!=displayedRadioOff;
+        if(!displayRefreshDue(now,refreshed,activity,network!=previousNetwork,radioChanged,missionActive))continue;
+        float voltage=-1;
+        if(!chassis.idleDisplaySnapshot(voltage) && !radioChanged) continue;
+        String first="CAN "+String(chassis.canId());
+        String battery=voltage>=0?String(voltage,1)+"V":"--V";
+        if(!radioOff) {
+          first+=" CH "+String(net.channel);
+          battery+=" "+net.ssid.substring(0,14);
+        }
+        const String ap=radioOff?"AP: off":"AP:"+net.ap;
+        String sta;
+        if(radioOff) sta="STA: off";
+        else if(net.busy) sta="WiFi: busy env";
+        else if(!net.sta.isEmpty()) sta="STA:"+net.sta;
+        else if(net.state=="unconfigured") sta="STA: not set";
+        else sta="STA:"+net.state+" "+net.phase;
         // A command can arrive while strings are prepared. Yield this refresh if so.
-        if(uint32_t(millis()-lastControlActivity.load())<1000)continue;
-        if(screenCtrl.tryIdleFrame(first,battery,ap,sta)){refreshed=millis();previousNetwork=network;}
+        if(!radioChanged && uint32_t(millis()-lastControlActivity.load())<1000)continue;
+        if(screenCtrl.tryIdleFrame(first,battery,ap,sta)){
+          refreshed=millis();previousNetwork=network;displayedRadioOff=radioOff;
+        }
       }
     },"IdleOLED",3072,nullptr,1,nullptr);
     if(displayTask!=pdPASS) msg("OLED background refresh unavailable.");

@@ -33,7 +33,7 @@ inline bool validStep(const std::string& line) {
   if (deserializeJson(cmd, line) || !cmd.is<JsonObject>() || !cmd["T"].is<int>()) return false;
   // A mission must not recurse into missions or edit its own storage while running.
   int t = cmd["T"];
-  return !(t >= 300 && t <= 399) && !cmd.containsKey("rid");
+  return !(t >= 300 && t <= 399) && cmd["rid"].isUnbound();
 }
 inline std::vector<std::string> lines(const std::string& data) {
   std::vector<std::string> result;

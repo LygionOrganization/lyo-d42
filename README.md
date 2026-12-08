@@ -18,6 +18,8 @@ For host development, start with [direct JSON examples](examples/python/README.m
 | ESP-NOW | Local text chat, peer selection, receive notices and explicit MAC-based JSON authorization |
 | Settings | Persistent settings with Web UI export/import |
 | Web driving | Joystick and keyboard control; switch between English and Chinese |
+| Static payload | Up to 50 kg with the chassis stationary |
+| Moving payload reference | 15 kg on level, hard ground. Capacity varies with slope, surface material and evenness. Soft carpet increases rolling resistance. |
 | Motion control | Wheel or body velocity, relative distance and rotation; explicit acceleration in m/s² |
 | Soft stopping | Optional deceleration using the selected acceleration |
 | Automatic hill hold | Drive normally, then hold at current register 60 after stopping; release torque when disabled |

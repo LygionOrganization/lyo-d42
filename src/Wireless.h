@@ -32,6 +32,7 @@ class Wireless{
         void networkTick();
         struct NetworkStatus { String ap, sta, state, phase, ssid; int channel=0, staRssi=1, apRssi=1; bool busy=false; };
         NetworkStatus networkStatus();
+        bool tryDisplayStatus(NetworkStatus& out, bool displayedRadioOff, bool radioChangesOnly);
         bool setAP(String ssid, String password, int wifiChannel);
         bool setSTA(String ssid, String password);
         bool setWifiMode(int mode, String ap_ssid, String ap_password, int wifiChannel, String sta_ssid, String sta_password);

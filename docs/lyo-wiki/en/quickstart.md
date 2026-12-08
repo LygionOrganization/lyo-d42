@@ -1,5 +1,15 @@
 # Test chassis movement with your phone
 
+## In the box
+
+| Item | Quantity |
+| --- | --- |
+| Lyo-D42 mobile development platform | 1 |
+| DC5521 quick-connect female jack | 1 |
+| XT30U female connector with 30 cm leads | 1 |
+
+## First drive
+
 Prepare a compatible 5S battery, a phone or laptop, and a stand. The first test uses the chassis access point and a browser.
 
 1. **Raise both drive wheels.** With power off, support the chassis. Keep cables clear of the wheels. Connect the battery and turn on the chassis. Both wheels should stay still.
@@ -11,6 +21,8 @@ Prepare a compatible 5S battery, a phone or laptop, and a stand. The first test 
 The maximum wheel speed is0.50m/s. With Soft stop enabled, releasing the controls ramps down using the selected acceleration. With it off, the target stops directly. Faults, T800 and watchdog expiry always disable directly.
 
 Auto hill hold allows normal driving. After stopping it holds wheel position at current register60. With auto hold off, stopping releases torque; firmware checks the disable register and retries failed releases. A pending release blocks new motion. Register60 does not mean60A.
+
+Near the target, release the joystick and wait for the wheels to stop. Use Distance for a short forward or backward adjustment, or Turn to fine-tune the heading in place. **Keep each move within 5 seconds.** The motor driver’s heartbeat timeout is 5 seconds (parameter value `50` in 0.1-second units). If you enter too large a distance or angle, the driver stops on timeout even if the chassis has yet to reach the target. Keep the driving page in focus to maintain its connection to the chassis controller.
 
 Distance is meters, angle is degrees, positive rotation is counterclockwise. Start position tasks at rest. Long tasks split into segments of at most30000 motor steps and stop between segments; they are not ground-truth odometry.
 

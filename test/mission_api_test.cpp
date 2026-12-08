@@ -160,6 +160,7 @@ int main() {
   assert(call(R"({"T":303,"name":"demo","json":"{\"T\":732,\"id\":1}"})")["ok"]);
   assert(!call(R"({"T":303,"name":"demo","json":"{\"T\":308,\"name\":\"demo\"}"})")["ok"]);
   assert(!call(R"({"T":303,"name":"demo","json":"{\"T\":740,\"rid\":1}"})")["ok"]);
+  assert(!MissionApi::validStep(R"({"T":740,"rid":null})"));
   assert(!call(R"({"T":306,"name":"demo","step":0})")["ok"]);
   auto old = fs.files["/demo.mission"];
   fs.failWrite = true;

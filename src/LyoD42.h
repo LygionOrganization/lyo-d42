@@ -43,6 +43,8 @@ class LyoD42 {
   bool currentValid_[2]={false,false},currentSampled_=false;
   uint32_t currentReadAt_=0;
   bool nextSegment();
+  int segmentStartPos_[2]={0,0};
+  bool segmentMoved_[2]={false,false};
   bool readFeedback();
   bool (*persistSettings_)(const JsonDocument&) = nullptr;
   std::mutex mutex_;
@@ -59,7 +61,7 @@ class LyoD42 {
   bool valid_[2]={false,false};
   uint32_t feedbackAt_[2]={0,0},lastHeartbeat_=0,lastPoll_=0,segmentAt_=0,segmentLimit_=0;
   int pos_[2]={0,0},velocity_[2]={0,0},voltage_[2]={0,0},temperature_[2]={0,0},fault_[2]={0,0},moving_[2]={0,0};
-  int target_[2]={0,0},accMultiplier_[2]={0,0};
+  int accMultiplier_[2]={0,0};
   double left_=0,right_=0,remaining_=0,segmentDistance_=0,moveSpeed_=0.05;
   int leftSign_=1,rightSign_=1;
   std::atomic<uint32_t> noticeUntil_{0};

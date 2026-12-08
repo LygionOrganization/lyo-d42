@@ -4,6 +4,7 @@
 
 LyoD42 chassis;
 namespace {
+constexpr uint8_t stepMode = 3;
 void turnaround() { Serial1.flush(); delayMicroseconds(2000); }
 bool number(const JsonDocument& d,const char* key,double low,double high) {
   return d[key].is<double>() && std::isfinite(d[key].as<double>()) && d[key].as<double>()>=low && d[key].as<double>()<=high;
@@ -63,7 +64,13 @@ bool LyoD42::setMode(uint8_t mode) {
     setTorqueState(index,false);
     // Lock before changing mode: runtime changes must not wear EEPROM.
     turnaround(); if(!good(driver_.LockEprom(i))) { ok=motorError(i,"lock_ack_failed"); continue; }
-    turnaround(); if(!good(driver_.SetMode(i,mode))) ok=motorError(i,"mode_ack_failed");
+    turnaround(); if(!good(driver_.SetMode(i,mode))) { ok=motorError(i,"mode_ack_failed"); continue; }
+    if(mode==stepMode) {
+      // Older drivers must not interpret a signed increment as an absolute position.
+      turnaround();
+      if(driver_.readByte(i,LY_TTLSD_MODE)!=stepMode || driver_.getLastError()!=0)
+        ok=motorError(i,"step_mode_not_confirmed");
+    }
   }
   return ok;
 }
@@ -195,7 +202,7 @@ bool LyoD42::readFeedback() {
   return ok;
 }
 bool LyoD42::nextSegment() {
-  // Native 16-bit absolute position targets. Rebase only after both wheels stop.
+  // Each mode 3 write adds steps to the driver's queued motion.
   const int steps=std::min(30000,int(std::llround(remaining_*lyo_d42::stepsPerMeter)));
   if(steps<=0) {
     if(holdEnabled_) { if(!enterHold()) return false;state_="completed"; }
@@ -203,24 +210,36 @@ bool LyoD42::nextSegment() {
     return true;
   }
   segmentDistance_=steps/lyo_d42::stepsPerMeter;
-  for(int i=0;i<2;++i) {
-    turnaround(); if(!good(driver_.CalibrationOfs(lyo_d42::wheelIds[i],32767))) return false;
-  }
-  target_[0]=32767+steps*leftSign_;
-  target_[1]=32767-steps*rightSign_;
-  u8 ids[]={lyo_d42::wheelIds[0],lyo_d42::wheelIds[1]},a[]={acc_,acc_};
+  // Mode 3 uses bit 15 for reverse and the low 15 bits for the step count.
+  // The mirrored right motor has the opposite physical direction.
+  const uint16_t stepWords[]={
+    uint16_t(steps | (leftSign_<0 ? 0x8000 : 0)),
+    uint16_t(steps | (rightSign_>0 ? 0x8000 : 0))
+  };
+  u8 a[]={acc_,acc_};
   if(positionAcceleration_>0) for(int i=0;i<2;++i)
     a[i]=uint8_t(std::clamp(std::lround(positionAcceleration_*lyo_d42::stepsPerMeter/(100.0*accMultiplier_[i])),1L,254L));
-  u16 targets[]={u16(target_[0]),u16(target_[1])};
-  u16 speeds[]={u16(lyo_d42::speedRegister(moveSpeed_,maxSpeed_)),u16(lyo_d42::speedRegister(moveSpeed_,maxSpeed_))};
-  u16 currents[]={current_,current_};
-  turnaround(); driver_.SyncWritePosEx(ids,2,targets,speeds,a,currents);
-  for(int index=0;index<2;++index) {
-    const int id=lyo_d42::wheelIds[index];
-    turnaround();if(!good(driver_.EnableTorque(id,1))) return false;
-    setTorqueState(index,true);
+  const u16 speed=u16(lyo_d42::speedRegister(moveSpeed_,maxSpeed_));
+  for(int i=0;i<2;++i) {
+    segmentStartPos_[i]=pos_[i];
+    segmentMoved_[i]=false;
+    if(torque_[i]) continue;
+    const int id=lyo_d42::wheelIds[i];
+    turnaround();
+    if(!good(driver_.EnableTorque(id,1))) return motorError(id,"step_enable_failed");
+    turnaround();
+    if(driver_.readByte(id,LY_TTLSD_TORQUE_ENABLE)!=1 || driver_.getLastError()!=0)
+      return motorError(id,"step_enable_not_confirmed");
+    setTorqueState(i,true);
   }
-  const double v=speeds[0]*lyo_d42::speedUnit;
+  for(int i=0;i<2;++i) {
+    const int id=lyo_d42::wheelIds[i];
+    // Require a reply per wheel. A lost ACK must stop the move, never replay it.
+    turnaround();
+    if(!good(driver_.WritePosEx(id,stepWords[i],speed,a[i],current_)))
+      return motorError(id,"step_write_failed");
+  }
+  const double v=speed*lyo_d42::speedUnit;
   const double acceleration=100.0*std::min(int(a[0])*accMultiplier_[0],int(a[1])*accMultiplier_[1]);
   segmentLimit_=uint32_t(1000*(steps/v+v/acceleration+3));
   segmentAt_=millis(); segment_=true; state_="position"; stopSent_=false;
@@ -267,9 +286,17 @@ void LyoD42::tick() {
     return;
   }
   if(position_ && segment_) {
-    if(uint32_t(now-segmentAt_)>segmentLimit_) { stop("position_timeout"); return; }
-    if(uint32_t(now-segmentAt_)>=100 && moving_[0]==0 && moving_[1]==0 &&
-       std::abs(pos_[0]-target_[0])<=2 && std::abs(pos_[1]-target_[1])<=2) {
+    for(int i=0;i<2;++i) {
+      // Short moves can finish between polls. A changed counter also confirms activity.
+      if(moving_[i]==1 || velocity_[i]!=0 || pos_[i]!=segmentStartPos_[i]) segmentMoved_[i]=true;
+    }
+    if(uint32_t(now-segmentAt_)>segmentLimit_) {
+      for(int i=0;i<2;++i) if(!segmentMoved_[i]) motorError(lyo_d42::wheelIds[i],"step_motion_unconfirmed");
+      stop("position_timeout");
+      return;
+    }
+    if(uint32_t(now-segmentAt_)>=100 && segmentMoved_[0] && segmentMoved_[1] &&
+       moving_[0]==0 && moving_[1]==0 && velocity_[0]==0 && velocity_[1]==0) {
       remaining_=std::max(0.0,remaining_-segmentDistance_);
       if(!nextSegment()) stop("position_io_failed");
     }
@@ -451,8 +478,9 @@ bool LyoD42::handle(const JsonDocument& in,JsonDocument& out,uint32_t received) 
         remaining_=std::abs(distance); rightSign_=distance>=0?1:-1;leftSign_=t==805?rightSign_:-rightSign_;
         positionAcceleration_=physical?in["accel_mps2"].as<double>():0;
         moveSpeed_=in["speed"];acc_=acceleration;
-        if(!setMode(0)) { stop("mode_failed"); return fail("mode change failed"); }
         position_=true;
+        if(!setMode(stepMode)) { stop("mode_failed"); return fail("mode change failed"); }
+        if(!readFeedback()) { stop("feedback_fault"); return fail(motorError_); }
         if(!nextSegment()) { stop("position_io_failed"); return fail("position start failed"); }
         out["completed"]=!segment_;
       }

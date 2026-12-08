@@ -7,7 +7,7 @@
 - Gather a Lyo-D42, a compatible battery, a stand that lifts both drive wheels, and a USB camera. Plug the camera into the host. A computer, Jetson, RK-based SBC, or Raspberry Pi can act as the host if it can run Python 3.11 or later and install the example dependencies.
 - For USB CDC, use a host USB port and a Type-C data cable. For CAN, use an onboard CAN interface with a transceiver or a compatible adapter. The CAN steps below use Linux SocketCAN.
 - Connect the host and your phone or computer to the same trusted LAN. You can open the controls from the host itself or another device. Keep the service on the trusted LAN.
-- Extract the [examples and SDK archive](assets/lyo-d42-examples.zip). Keep `examples/teleop_example/` and `sdk/python/` in their original locations within the extracted folder. You can also use a checkout of the [open-source project](https://github.com/LygionOrganization/lyo-d42).
+- Extract the [examples and SDK](assets/lyo-d42-examples.zip). If you already downloaded or cloned the full project from [GitHub](https://github.com/LygionOrganization/lyo-d42), use that copy. In either case, keep `examples/teleop_example/` and `sdk/python/` in their original locations.
 
 ## 1. Connect over USB CDC { #usb-cdc }
 
@@ -119,3 +119,5 @@ When you select a wired connection, the example attempts to temporarily disable 
 In the [example source](https://github.com/LygionOrganization/lyo-d42/tree/main/examples/teleop_example), `server.py` serves the page and establishes WebRTC, `camera.py` captures video, `chassis.py` manages wired connections and controls, and `web/` contains the browser interface. All project code is open source. Follow the repository's licenses when modifying or distributing it.
 
 An AI coding tool can trace browser input through the SDK and help you add a read-only dashboard or a camera view. When adding movement, retain single-controller ownership, stopping on stale input, rearming after reconnect, and the hard-stop path. Repeat the raised-wheel test after changing motion logic. See [AI-assisted development](ai.md) and the [Python SDK](python-libraries.md).
+
+To drive from a program using the same setup, try [driving with a local vision model](ai-control.md).

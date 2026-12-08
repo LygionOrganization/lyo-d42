@@ -25,9 +25,11 @@ Check third-party packs against the physical case dimensions. Oversized packs su
 
 Supply a charger rated for the battery model you purchase. If the pack has a USB-C charging input, you can use a phone or laptop charger that meets the battery maker's charging protocol and power requirements. Confirm the listing specifications and option before ordering.
 
+If the pack supports charging through its positive and negative terminals with a **21 V charger**, you can leave it in the chassis. Connect a charger specified for that pack to the power contacts on the top CAN 2+2 connector, matching polarity. These contacts connect to the battery bay, so the chassis also turns on when the charger supplies power.
+
 ## Power equipment mounted on the chassis
 
-The top connector pins marked **+** and **−** supply battery voltage directly. Check the host or DC–DC converter against the full **15–21 V** range. Size the supply for the startup peak and sustained load of the host and its peripherals, then verify it under load.
+The top CAN 2+2, TTL, and RS485 connectors share a power rail. When the chassis runs on its battery, their positive and negative power contacts supply battery voltage directly (**15–21 V**). Equipment that accepts this full range can draw power directly from the contacts. Use a suitable DC–DC converter for equipment that needs a regulated input. Allow for the startup peak and sustained load of the equipment and its peripherals, then verify operation under load.
 
 | Setup | Power | Data |
 | --- | --- | --- |
@@ -37,6 +39,15 @@ The top connector pins marked **+** and **−** supply battery voltage directly.
 | Raspberry Pi 5 and Waveshare 2-CH CAN HAT+ | Connect the CAN 2+2 power contacts to the HAT+ wide-voltage input. The HAT+ powers the Pi. | Connect H/L from the same harness to one HAT+ CAN channel. See the [wiring example](teleop-example.md#raspberry-pi-can). |
 
 With both devices off, identify the supply and signal contacts and check the harness for continuity and polarity. Insulate unused power contacts individually when connecting only the data signals. Keep battery positive off the Pi's 5 V/GPIO, USB 5 V, and CAN signal terminals.
+
+## Switch the chassis on and off with an external supply { #external-power }
+
+1. **Remove the chassis battery and switch off the external supply output.** The top power contacts connect directly to the battery bay. Leave the bay empty when using external power.
+2. **Check the voltage.** Use a **9–26 V DC supply**. The top CAN 2+2, TTL and RS485 connectors share one power rail. Choose a voltage within the input range of every peripheral on that rail.
+3. **Connect the power leads.** Check polarity against the [top connector diagram](#top-interfaces). Connect positive to positive and negative to negative. Prefer the **XT30 power contacts on the CAN 2+2 connector**. The TTL and RS485 power contacts can also supply the chassis, but the XT30 contacts can carry more current.
+4. **Switch the supply output on or off.** Turning the output on starts the chassis automatically, without pressing its power button. Turning the output off cuts chassis power. A DC supply with a remotely switched output lets you do both remotely.
+
+![External battery wired to the top power contacts with the chassis battery bay empty](figures/external-power.webp)
 
 ## Identify the top interfaces { #top-interfaces }
 

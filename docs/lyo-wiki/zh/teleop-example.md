@@ -7,7 +7,7 @@
 - 准备 Lyo-D42、匹配的电池、两轮架空用的支架和一只 USB 摄像头。摄像头接上位机。电脑、Jetson、RK 单板电脑或树莓派均可作为上位机，前提是系统能运行 Python 3.11 或更新版本并安装所需依赖。
 - USB CDC 只需上位机有 USB 接口，并准备能传数据的 Type-C 线。走 CAN 时需有带收发器的板载 CAN 接口或兼容的 CAN 适配器。以下以 Linux SocketCAN 为例。
 - 将上位机和操作用电脑或手机连到同一个可信的局域网。可以在上位机本机操作，也可从另一台设备打开控制页。将服务留在可信局域网内。
-- 下载并解压[例程与 SDK](assets/lyo-d42-examples.zip)，保留 `examples/teleop_example/` 和 `sdk/python/` 的相对位置。也可以检出[开源项目](https://github.com/LygionOrganization/lyo-d42)。
+- 下载并解压[例程与 SDK](assets/lyo-d42-examples.zip)。如果已从 [GitHub](https://github.com/LygionOrganization/lyo-d42) 下载或克隆完整项目，可以直接使用其中的例程。两种方式都请保留 `examples/teleop_example/` 和 `sdk/python/` 的原有目录结构。
 
 ## 1. 用 USB CDC 连接 { #usb-cdc }
 
@@ -118,4 +118,6 @@ python3 -m venv .venv
 
 从[例程源码](https://github.com/LygionOrganization/lyo-d42/tree/main/examples/teleop_example)入手。`server.py` 提供网页与 WebRTC 连接，`camera.py` 采集视频。`chassis.py` 管理有线接口和控制会话，`web/` 提供浏览器界面。项目代码全部开源，可按仓库的许可说明修改和分发。
 
-用 AI 工具修改例程时，可以先让它解释从网页输入到 SDK 的调用路径，再添加只读状态或摄像头界面。加入运动前，保留单一控制者、过期输入停车、重连后重新授权和硬停流程。用同一套架空步骤回归验证。参见 [AI 开发提示词](ai.md)和 [Python SDK](python-libraries.md)。
+用 AI 工具修改例程时，可以先让它解释从网页输入到 SDK 的调用路径，再添加只读状态或摄像头界面。加入运动前，保留单一控制者、过期输入停车、重连后重新授权和硬停流程。用同一套架空步骤回归验证。参见 [AI 开发提示词](ai_cn.md)和 [Python SDK](python-libraries.md)。
+
+想用程序代替键盘驾驶，可以接着试[用本地 AI 看画面、控制底盘](ai-control.md)。

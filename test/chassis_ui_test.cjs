@@ -1,6 +1,9 @@
 // Run without a browser: exercise actual UI handlers against a mocked transport.
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
 const html=fs.readFileSync('web/index.html','utf8'),nodes={},listeners={},posts=[],sent=[],intervals=[],timers=[];
+for(const script of html.matchAll(/<script>([\s\S]*?)<\/script>/g)){
+  new vm.Script(script[1],{filename:'web/index.html'});
+}
 for(const m of html.matchAll(/id="([^"]+)"/g))nodes[m[1]]={style:{},value:'',hidden:false,checked:false,elements:new Proxy({},{get:(o,k)=>o[k]??=( {value:'',max:''} )})};
 nodes.driveSpeed.value='0.05';nodes.driveAcc.value='0.42';nodes.driveLight.value='0';nodes.driveLight.step='20';nodes.driveLight.max='100';
 const telemetry={state:'disabled',wheels:[{id:42,valid:true,mps:0,voltage:20,temperature_c:36},{id:41,valid:true,mps:0,voltage:20,temperature_c:37}],tilt:{valid:true,roll:0,pitch:0},max_speed:0.50,timeout_ms:3000,min_duty:.1,can_id:1,current:200,ap_clients:1,channel:6,sta_rssi:-50};

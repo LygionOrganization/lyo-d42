@@ -9,10 +9,15 @@ Use the two top 20-series aluminum rails to mount a host bracket, camera mast, o
 | Approximate enclosure dimensions (L × W × H) | 207 × 197.6 × 86.5 mm |
 | Top mounting rails | Two 20-series aluminum extrusions, 130 mm center to center |
 | Weight without battery | Approximately 2.65 kg |
+| Static payload | Up to 50 kg with the chassis stationary |
+| Moving payload reference | 15 kg on level, hard ground. Capacity varies with slope, surface material and evenness. Soft carpet increases rolling resistance. |
+| Straight-line speed (firmware setting) | Approximately 0.001–0.50 m/s |
 | Ground clearance | 10.0–10.5 mm |
 | Drive wheel diameter / track width | 69 mm / 159 mm |
 | Drive motors | Stepper motors with 3.71:1 reduction |
 | Top expansion interfaces | Two TTL, RS485, CAN 2+2, Type-C UART, and Type-C USB. See [interface details](hardware.md#top-interfaces). |
+
+In continuous speed control, the lowest nonzero wheel speed the firmware can command is about 0.001 m/s. The web driving speed slider and the wheel speed setting for distance and angle commands start at 0.005 m/s.
 
 ## Mounting drawings
 
